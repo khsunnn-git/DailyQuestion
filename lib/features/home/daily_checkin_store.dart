@@ -143,6 +143,48 @@ class DailyCheckinStore extends ValueNotifier<DailyCheckinRecord?> {
     return next;
   }
 
+  /// 오늘 고른 값을 지운다. (같은 스티커를 다시 눌렀을 때)
+  Future<void> clearSelection(DailyCheckinMetric metric) async {
+    await initialize();
+    final DailyCheckinRecord? current = value;
+    if (current == null || current.dateKey != kstDateKeyNow()) {
+      return;
+    }
+    final DailyCheckinRecord next = current.copyWith(
+      updatedAt: DateTime.now(),
+      clearMood: metric == DailyCheckinMetric.mood,
+      clearEnergy: metric == DailyCheckinMetric.energy,
+      clearStress: metric == DailyCheckinMetric.stress,
+    );
+    value = next;
+    await _upsert(next);
+    unawaited(syncDailyCheckinBackup());
+  }
+
+  /// 날짜(yyyyMMdd)별로 고른 기분. 기록 탭의 스티커에 쓴다.
+  Future<Map<String, int>> loadMoodIndexes() async {
+    await initialize();
+    final isar = await LocalDatabase.instance.isar;
+    final List<DailyCheckinEntity> entities = await isar.dailyCheckinEntitys
+        .where()
+        .findAll();
+    final Map<String, int> result = <String, int>{
+      for (final DailyCheckinEntity entity in entities)
+        if (entity.moodIndex != null) entity.dateKey: entity.moodIndex!,
+    };
+    // 방금 고른 값은 저장이 끝나기 전이어도 반영한다.
+    final DailyCheckinRecord? today = value;
+    if (today != null) {
+      final int? mood = today.moodIndex;
+      if (mood == null) {
+        result.remove(today.dateKey);
+      } else {
+        result[today.dateKey] = mood;
+      }
+    }
+    return result;
+  }
+
   Future<DailyCheckinRecord?> _loadTodayRecord() async {
     final isar = await LocalDatabase.instance.isar;
     final String todayKey = kstDateKeyNow();

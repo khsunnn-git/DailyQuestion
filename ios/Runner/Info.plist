@@ -32,6 +32,8 @@
 	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>연간 기록을 이미지로 저장할 때 사진 보관함에 추가하기 위해 접근 권한이 필요합니다.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>이미지를 첨부하거나 선택할 때 사진 보관함의 사진을 불러오기 위해 접근 권한이 필요합니다.</string>
 	<key>UIApplicationSceneManifest</key>

@@ -9,10 +9,15 @@ import "../../core/kst_date_time.dart";
 import "../../data/local_db/entities/bucket_item_entity.dart";
 import "../../data/local_db/local_database.dart";
 import "../../design_system/design_system.dart";
+import "../home/my_records_visibility.dart";
+import "../moderation/care_notice.dart";
+import "../moderation/public_record_moderation.dart";
 import "../notifications/daily_question_notification_scheduler.dart";
 import "../report/ai_report_regeneration_service.dart";
 import "polish_draft_store.dart";
+import "previous_answer_card.dart";
 import "public_share_suggestion.dart";
+import "question_history.dart";
 import "streak_completion_screen.dart";
 import "today_question_prompt_store.dart";
 import "today_question_store.dart";
@@ -216,6 +221,13 @@ class _TodayQuestionAnswerScreenState extends State<TodayQuestionAnswerScreen> {
         unawaited(queueAiReportRegeneration());
       }
 
+      if (mounted &&
+          PublicRecordModeration.containsHighRiskExpression(
+            savedRecord.answer,
+          )) {
+        await showCareNoticeDialog(context);
+      }
+
       if (isEditMode) {
         if (!mounted) {
           return;
@@ -339,7 +351,7 @@ class _TodayQuestionAnswerScreenState extends State<TodayQuestionAnswerScreen> {
       return widget.editingRecord!.questionDayOfYear!;
     }
     final int promptDay = TodayQuestionPromptStore.instance.value.dayOfYear;
-    if (promptDay > 0) {
+    if (promptDay > 0 && widget.initialDate == null) {
       return promptDay;
     }
     return fallbackDate.difference(DateTime(fallbackDate.year, 1, 1)).inDays +
@@ -971,6 +983,14 @@ class _TodayQuestionAnswerScreenState extends State<TodayQuestionAnswerScreen> {
         widget.editingRecord?.createdAt ?? widget.initialDate ?? now;
     final String headerTitle = widget.headerTitle ?? "오늘의 질문";
     final String questionText = _currentQuestionText();
+    final DateTime answerDate = widget.editingRecord == null
+        ? displayDate
+        : myRecordsDisplayDate(widget.editingRecord!);
+    final TodayQuestionRecord? previousAnswer = previousQuarterlyAnswer(
+      records: TodayQuestionStore.instance.value,
+      question: questionText,
+      date: answerDate,
+    );
     final String currentDate =
         "${displayDate.year.toString().padLeft(4, "0")}."
         "${displayDate.month.toString().padLeft(2, "0")}."
@@ -1049,7 +1069,20 @@ class _TodayQuestionAnswerScreenState extends State<TodayQuestionAnswerScreen> {
                         ],
                       ),
                     ),
-                    const SizedBox(height: AppSpacing.s24),
+                    if (previousAnswer != null)
+                      Padding(
+                        padding: const EdgeInsets.only(
+                          top: AppSpacing.s8,
+                          bottom: AppSpacing.s16,
+                        ),
+                        child: PreviousAnswerCard(
+                          answer: previousAnswer.answer,
+                          date: myRecordsDisplayDate(previousAnswer),
+                          currentYear: answerDate.year,
+                        ),
+                      )
+                    else
+                      const SizedBox(height: AppSpacing.s24),
                     AppEditableTextArea(
                       controller: _answerController,
                       focusNode: _answerFocusNode,
@@ -1310,7 +1343,7 @@ class _TodayQuestionAnswerScreenState extends State<TodayQuestionAnswerScreen> {
                         if (states.contains(WidgetState.hovered)) {
                           return brand.c600;
                         }
-                        return brand.c500;
+                        return brand.c600;
                       }),
                       overlayColor: WidgetStatePropertyAll<Color>(
                         AppNeutralColors.white.withValues(alpha: 0.08),

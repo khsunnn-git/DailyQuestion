@@ -58,6 +58,12 @@ class PublicRecordModeration {
     );
   }
 
+  /// 상담 안내가 필요한 표현이 있는지.
+  static bool containsHighRiskExpression(String text) {
+    final String normalized = text.toLowerCase();
+    return _highRiskTokens.any(normalized.contains);
+  }
+
   static bool shouldHideOnFeed({
     required String body,
     String? moderationStatus,

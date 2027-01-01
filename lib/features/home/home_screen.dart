@@ -9,8 +9,10 @@ import "package:shared_preferences/shared_preferences.dart";
 import "../../core/app_route_observer.dart";
 import "../../core/kst_date_time.dart";
 import "../../design_system/design_system.dart";
+import "../../design_system/tokens/app_panel_colors.dart";
 import "../navigation/main_tab_shell.dart";
 import "annual_record_screen.dart";
+import "daily_checkin_card.dart";
 import "next_character_coming_soon_popup.dart";
 import "my_record_detail_screen.dart";
 import "home_bubble_messages.dart";
@@ -22,13 +24,13 @@ import "home_blink_character.dart";
 import "home_character_select_screen.dart";
 import "home_character_selection_store.dart";
 import "home_theme_progression.dart";
-import "my_records_screen.dart";
 import "public_record_detail_screen.dart";
 import "public_today_records_repository.dart";
+import "week_star_card.dart";
+import "../question/quarterly_questions.dart";
 import "../question/today_question_answer_screen.dart";
 import "../question/today_question_prompt_store.dart";
 import "../question/today_question_store.dart";
-import "daily_checkin_store.dart";
 import "today_records_screen.dart";
 
 class HomeScreen extends StatelessWidget {
@@ -142,7 +144,7 @@ class HomeScreen extends StatelessWidget {
                 child: Column(
                   children: <Widget>[
                     const _TopQuestionPanel(),
-                    const SizedBox(height: AppSpacing.s24),
+                    const SizedBox(height: AppSpacing.s40),
                     Padding(
                       padding: const EdgeInsets.symmetric(
                         horizontal: AppSpacing.s20,
@@ -151,10 +153,19 @@ class HomeScreen extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: <Widget>[
                           _RecordStreakSection(),
-                          const SizedBox(height: AppSpacing.s24),
+                          const SizedBox(height: AppSpacing.s16),
+                          const WeekStarCard(),
+                          const SizedBox(height: AppSpacing.s32),
                           _TodayRecordSection(),
-                          const _TodayMeSection(),
-                          const SizedBox(height: AppSpacing.s24),
+                          Text(
+                            "오늘의 나는 어떤가요?",
+                            style: AppTypography.headingSmall.copyWith(
+                              color: AppNeutralColors.grey900,
+                            ),
+                          ),
+                          const SizedBox(height: AppSpacing.s16),
+                          const DailyCheckinCard(),
+                          const SizedBox(height: AppSpacing.s32),
                           _InviteFriendsBanner(),
                           const SizedBox(height: AppSpacing.s40),
                         ],
@@ -288,9 +299,9 @@ class _TopQuestionPanelState extends State<_TopQuestionPanel>
             final int totalRecordCount = records.length;
             return Container(
               decoration: BoxDecoration(
-                color: isFishTheme ? brand.c100 : brand.c200,
+                color: brand.panel,
                 borderRadius: panelRadius,
-                boxShadow: AppElevation.level2,
+                boxShadow: appPanelShadow,
               ),
               child: ClipRRect(
                 borderRadius: panelRadius,
@@ -374,7 +385,7 @@ class _TopQuestionPanelState extends State<_TopQuestionPanel>
                             Transform.translate(
                               offset: Offset(0, isTreeTheme ? -44 : 0),
                               child: _TopCharacterDecorations(
-                                bubbleColor: brand.c500,
+                                bubbleColor: brand.c600,
                                 recordCount: totalRecordCount,
                               ),
                             ),
@@ -1475,7 +1486,7 @@ class _QuestionBeforeRecordCardState extends State<_QuestionBeforeRecordCard>
                           )
                         : null,
                     style: FilledButton.styleFrom(
-                      backgroundColor: brand.c500,
+                      backgroundColor: brand.c600,
                       shape: const StadiumBorder(),
                     ),
                     child: Text(
@@ -1710,90 +1721,34 @@ class _QuestionWrittenPreviewCardState
     );
   }
 
-  void _showHistoryDisabledToast() {
-    if (!context.mounted) {
-      return;
-    }
+  void _showFirstAnswerToast({
+    required String questionText,
+    required DateTime baseDate,
+  }) {
+    final DateTime next = nextSameQuestionDate(
+      question: questionText,
+      today: baseDate,
+    );
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
-        const SnackBar(
-          content: Center(child: AppToastMessage(text: "앗, 이 질문은 아직 쌓이지 않았어요")),
+        SnackBar(
+          content: Center(
+            child: AppToastMessage(
+              text:
+                  "올해가 첫 번째 답이에요.\n"
+                  "${next.year}년 ${next.month}월 ${next.day}일에 "
+                  "오늘의 글을 꺼내 드릴게요.",
+            ),
+          ),
           behavior: SnackBarBehavior.floating,
-          duration: Duration(seconds: 2),
+          duration: const Duration(seconds: 3),
           backgroundColor: Colors.transparent,
           elevation: 0,
           padding: EdgeInsets.zero,
-          margin: EdgeInsets.fromLTRB(50, 0, 50, 98),
+          margin: const EdgeInsets.fromLTRB(20, 0, 20, 98),
         ),
       );
-  }
-
-  List<AnnualRecordEntry> _buildAnnualEntries({
-    required DateTime baseDate,
-    required TodayQuestionRecord? latest,
-  }) {
-    final Map<int, AnnualRecordEntry> byYear = <int, AnnualRecordEntry>{};
-
-    if (latest != null) {
-      final String currentDateLabel =
-          "${baseDate.year.toString().padLeft(4, "0")}."
-          "${baseDate.month.toString().padLeft(2, "0")}."
-          "${baseDate.day.toString().padLeft(2, "0")} 기록";
-      byYear[baseDate.year] = AnnualRecordEntry(
-        year: baseDate.year,
-        answer: latest.answer,
-        dateLabel: currentDateLabel,
-      );
-    }
-
-    final List<TodayQuestionRecord> sameDay = TodayQuestionStore.instance.value
-        .where(
-          (TodayQuestionRecord record) =>
-              record.createdAt.month == baseDate.month &&
-              record.createdAt.day == baseDate.day &&
-              record.createdAt.year <= baseDate.year,
-        )
-        .toList(growable: false);
-    final List<TodayQuestionRecord> mergedSameDay = <TodayQuestionRecord>[
-      ...sameDay,
-      ...MyRecordsScreen.debugAnnualMockRecords(baseDate: baseDate),
-    ];
-    for (final TodayQuestionRecord record in mergedSameDay) {
-      byYear.putIfAbsent(record.createdAt.year, () {
-        final String dateLabel =
-            "${record.createdAt.year.toString().padLeft(4, "0")}."
-            "${record.createdAt.month.toString().padLeft(2, "0")}."
-            "${record.createdAt.day.toString().padLeft(2, "0")} 기록";
-        return AnnualRecordEntry(
-          year: record.createdAt.year,
-          answer: record.answer,
-          dateLabel: dateLabel,
-        );
-      });
-    }
-
-    final List<int> years = byYear.keys.toList()
-      ..sort((int a, int b) => b.compareTo(a));
-    return years.map((int year) => byYear[year]!).toList(growable: false);
-  }
-
-  Future<void> _openQuestionHistory({
-    required List<AnnualRecordEntry> entries,
-    required String questionText,
-  }) async {
-    if (!mounted || entries.isEmpty) {
-      return;
-    }
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => AnnualRecordScreen(
-          question: questionText,
-          entries: entries,
-          continuousYears: entries.length,
-        ),
-      ),
-    );
   }
 
   @override
@@ -1820,13 +1775,6 @@ class _QuestionWrittenPreviewCardState
       displayDate.day,
       12,
     );
-    final List<AnnualRecordEntry> annualEntries = _buildAnnualEntries(
-      baseDate: baseDate,
-      latest: latest,
-    );
-    final bool hasPastYearRecord = annualEntries.any(
-      (AnnualRecordEntry entry) => entry.year < baseDate.year,
-    );
     final String answerText =
         latest?.answer ??
         "올해는 꼭 제주도 한라산에 올라가 백록담을 직접 보고 싶어. "
@@ -1838,6 +1786,14 @@ class _QuestionWrittenPreviewCardState
         (latest?.questionText?.trim().isNotEmpty ?? false)
         ? latest!.questionText!.trim()
         : TodayQuestionPromptStore.instance.value.currentQuestionText;
+    final List<AnnualRecordEntry> annualEntries = buildAnnualRecordEntries(
+      records: TodayQuestionStore.instance.value,
+      question: questionText,
+      baseDate: baseDate,
+    );
+    final bool hasPastYearRecord = annualEntries.any(
+      (AnnualRecordEntry entry) => entry.year < baseDate.year,
+    );
     final List<String> bucketTags = latest == null
         ? const <String>[]
         : latest.bucketTags.isNotEmpty
@@ -1905,12 +1861,16 @@ class _QuestionWrittenPreviewCardState
                                       IconButton(
                                         onPressed: () {
                                           if (!hasPastYearRecord) {
-                                            _showHistoryDisabledToast();
+                                            _showFirstAnswerToast(
+                                              questionText: questionText,
+                                              baseDate: baseDate,
+                                            );
                                             return;
                                           }
-                                          _openQuestionHistory(
+                                          openAnnualRecord(
+                                            context,
+                                            question: questionText,
                                             entries: annualEntries,
-                                            questionText: questionText,
                                           );
                                         },
                                         padding: EdgeInsets.zero,
@@ -2380,8 +2340,25 @@ class _TopCharacterDecorationsState extends State<_TopCharacterDecorations>
       totalRecordCount: widget.recordCount,
       streakDays: TodayQuestionStore.instance.consecutiveRecordDays,
     );
-    final String bubbleText =
-        bubbleMessages[_messageIndex % bubbleMessages.length];
+    final TodayQuestionRecord? todayRecord =
+        TodayQuestionStore.instance.latestRecordForTodayKst;
+    final DateTime now = nowInKst();
+    final DateTime today = DateTime(now.year, now.month, now.day);
+    final String todayQuestion =
+        todayRecord?.questionText ??
+        TodayQuestionPromptStore.instance.value.currentQuestionText;
+    final List<AnnualRecordEntry> annualEntries = buildAnnualRecordEntries(
+      records: TodayQuestionStore.instance.value,
+      question: todayQuestion,
+      baseDate: today,
+    );
+    final List<AnnualRecordEntry> pastEntries = annualEntries
+        .where((AnnualRecordEntry entry) => entry.year < today.year)
+        .toList(growable: false);
+    final bool hasPastYearRecord = pastEntries.isNotEmpty;
+    final String bubbleText = hasPastYearRecord
+        ? _pastYearBubbleText(pastEntries.last.date, today)
+        : bubbleMessages[_messageIndex % bubbleMessages.length];
     return SizedBox(
       width: 350,
       height: decorHeight,
@@ -2420,9 +2397,18 @@ class _TopCharacterDecorationsState extends State<_TopCharacterDecorations>
             left: isFishCharacter ? null : 18,
             right: isFishCharacter ? 108 : null,
             top: isFishCharacter ? 26 : 58,
-            child: _QuestionWrittenSpeechBubble(
-              text: bubbleText,
-              color: widget.bubbleColor,
+            child: GestureDetector(
+              onTap: hasPastYearRecord
+                  ? () => openAnnualRecord(
+                      context,
+                      question: todayQuestion,
+                      entries: annualEntries,
+                    )
+                  : null,
+              child: _QuestionWrittenSpeechBubble(
+                text: bubbleText,
+                color: widget.bubbleColor,
+              ),
             ),
           ),
           Positioned(
@@ -2473,6 +2459,14 @@ class _TopCharacterDecorationsState extends State<_TopCharacterDecorations>
   }
 }
 
+String _pastYearBubbleText(DateTime pastDate, DateTime today) {
+  final int gap = today.year - pastDate.year;
+  final String year = gap == 1 ? "작년" : "$gap년 전";
+  final bool sameDay =
+      pastDate.month == today.month && pastDate.day == today.day;
+  return sameDay ? "$year 오늘엔 어땠을까요?" : "$year엔 어땠을까요?";
+}
+
 class _SpeechRightTailPainter extends CustomPainter {
   _SpeechRightTailPainter(this.color);
 
@@ -2501,15 +2495,8 @@ class _RecordStreakSection extends StatelessWidget {
     return ValueListenableBuilder<List<TodayQuestionRecord>>(
       valueListenable: TodayQuestionStore.instance,
       builder: (BuildContext context, List<TodayQuestionRecord> records, _) {
-        final int streak = TodayQuestionStore.instance.consecutiveRecordDays;
-        if (streak < 2) {
-          return const SizedBox.shrink();
-        }
-        return const Column(
-          children: <Widget>[
-            _RecordStreakBar(),
-            SizedBox(height: AppSpacing.s32),
-          ],
+        return _RecordStreakBar(
+          streak: TodayQuestionStore.instance.consecutiveRecordDays,
         );
       },
     );
@@ -2517,11 +2504,12 @@ class _RecordStreakSection extends StatelessWidget {
 }
 
 class _RecordStreakBar extends StatelessWidget {
-  const _RecordStreakBar();
+  const _RecordStreakBar({required this.streak});
+
+  final int streak;
 
   @override
   Widget build(BuildContext context) {
-    final int streak = TodayQuestionStore.instance.consecutiveRecordDays;
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
@@ -2533,7 +2521,7 @@ class _RecordStreakBar extends StatelessWidget {
       child: Column(
         children: <Widget>[
           AppEmojiText(
-            "🔥연속 $streak일째 기록 중",
+            streak < 1 ? "오늘부터 기록을 시작해볼까요?" : "🔥 연속 $streak일째 기록 중",
             textAlign: TextAlign.center,
             style: AppTypography.bodySmallSemiBold.copyWith(
               color: AppNeutralColors.grey900,
@@ -2802,7 +2790,7 @@ class _TodayRecordSectionState extends State<_TodayRecordSection>
                     return const SizedBox.shrink();
                   }
                   return Padding(
-                    padding: const EdgeInsets.only(bottom: AppSpacing.s24),
+                    padding: const EdgeInsets.only(bottom: AppSpacing.s32),
                     child: _TodayAnswerPromptCard(
                       recordCount: allRecords.length,
                       onTap: () => HomeScreen.openTodayQuestionAnswer(context),
@@ -2930,7 +2918,7 @@ class _TodayRecordSectionState extends State<_TodayRecordSection>
                         );
                       },
                     ),
-                    const SizedBox(height: AppSpacing.s24),
+                    const SizedBox(height: AppSpacing.s32),
                   ],
                 );
               },
@@ -3290,661 +3278,6 @@ class _HomeRecordBurstHeart extends StatelessWidget {
           angle: rotation,
           child: AppLikeIcon(selected: true, size: size, color: color),
         ),
-      ),
-    );
-  }
-}
-
-class _TodayMeSection extends StatefulWidget {
-  const _TodayMeSection();
-
-  static const List<String> _moodOptions = <String>[
-    "매우 좋아요 ✨",
-    "좋아요 ⭐",
-    "보통이에요 〰️",
-    "나빠요 🌧️",
-    "매우 나빠요 ⚡",
-  ];
-  static const List<String> _energyOptions = <String>[
-    "에너지가 넘쳐요 ⚡",
-    "꽤 괜찮아요 ☀️",
-    "평소와 같아요 〰️",
-    "조금 지쳤어요 🌙",
-    "방전 직전이에요 🪫",
-  ];
-  static const List<String> _stressOptions = <String>[
-    "편안해요 🌿",
-    "가벼운 편이에요 🍃",
-    "보통이에요 〰️",
-    "조금 있어요 🌫️",
-    "한계에요 🌪️",
-  ];
-
-  @override
-  State<_TodayMeSection> createState() => _TodayMeSectionState();
-}
-
-class _TodayMeSectionState extends State<_TodayMeSection>
-    with WidgetsBindingObserver {
-  static const double _cardWidth = 350;
-  static const double _cardGap = 12;
-  static const double _cardShadowInset = 8;
-  static const double _cardsViewportWidth = 370;
-
-  PageController? _pageController;
-  double? _lastViewportFraction;
-  Timer? _dateRefreshTimer;
-  String _lastKstDateKey = kstDateKeyNow();
-  int _currentCardIndex = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addObserver(this);
-    DailyCheckinStore.instance.initialize();
-    _scheduleDateRefreshTimer();
-  }
-
-  void _scheduleDateRefreshTimer() {
-    _dateRefreshTimer?.cancel();
-    _dateRefreshTimer = Timer(durationUntilNextKstDateChange(), () {
-      unawaited(_refreshCheckinByDateChange());
-      if (!mounted) {
-        return;
-      }
-      _scheduleDateRefreshTimer();
-    });
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
-      unawaited(_refreshCheckinByDateChange());
-      _scheduleDateRefreshTimer();
-    }
-  }
-
-  void _showSavedToast() {
-    if (!context.mounted) {
-      return;
-    }
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        const SnackBar(
-          content: Center(child: AppToastMessage(text: "저장됐어요")),
-          behavior: SnackBarBehavior.floating,
-          duration: Duration(seconds: 2),
-          backgroundColor: Colors.transparent,
-          elevation: 0,
-          padding: EdgeInsets.zero,
-          margin: EdgeInsets.fromLTRB(50, 0, 50, 98),
-        ),
-      );
-  }
-
-  @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    _dateRefreshTimer?.cancel();
-    _pageController?.dispose();
-    super.dispose();
-  }
-
-  Future<void> _refreshCheckinByDateChange() async {
-    final String currentKey = kstDateKeyNow();
-    if (currentKey == _lastKstDateKey) {
-      return;
-    }
-    _lastKstDateKey = currentKey;
-    await DailyCheckinStore.instance.reloadToday();
-    if (!mounted) {
-      return;
-    }
-    setState(() {});
-  }
-
-  PageController _resolveController(double viewportFraction) {
-    final bool shouldRecreate =
-        _pageController == null || _lastViewportFraction != viewportFraction;
-    if (!shouldRecreate) {
-      return _pageController!;
-    }
-    final int initialPage = _pageController?.hasClients == true
-        ? (_pageController!.page?.round() ?? _pageController!.initialPage)
-        : (_pageController?.initialPage ?? 0);
-    _pageController?.dispose();
-    _pageController = PageController(
-      initialPage: initialPage,
-      viewportFraction: viewportFraction,
-    );
-    _lastViewportFraction = viewportFraction;
-    return _pageController!;
-  }
-
-  void _handleMetricOptionTap({
-    required DailyCheckinMetric metric,
-    required int selectedIndex,
-    required int cardIndex,
-    required int totalCards,
-  }) {
-    unawaited(
-      DailyCheckinStore.instance.saveSelection(
-        metric: metric,
-        selectedIndex: selectedIndex,
-      ),
-    );
-    _showSavedToast();
-    if (cardIndex >= totalCards - 1) {
-      return;
-    }
-    final PageController? controller = _pageController;
-    if (controller == null || !controller.hasClients) {
-      return;
-    }
-    unawaited(
-      controller.animateToPage(
-        cardIndex + 1,
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOutCubic,
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return ValueListenableBuilder<DailyCheckinRecord?>(
-      valueListenable: DailyCheckinStore.instance,
-      builder:
-          (BuildContext context, DailyCheckinRecord? checkin, Widget? child) {
-            final BrandScale brand = context.appBrandScale;
-            return LayoutBuilder(
-              builder: (BuildContext context, BoxConstraints constraints) {
-                final double listWidth = constraints.maxWidth;
-                final double viewportWidth = _cardsViewportWidth > listWidth
-                    ? _cardsViewportWidth
-                    : listWidth;
-                final double viewportFraction =
-                    ((_cardWidth + _cardGap) / viewportWidth).clamp(0.0, 1.0);
-                final double contentLeadingInset =
-                    viewportWidth > (_cardWidth + _cardGap)
-                    ? (viewportWidth - (_cardWidth + _cardGap)) / 2
-                    : 0;
-                final PageController controller = _resolveController(
-                  viewportFraction,
-                );
-                final List<Widget> cards = <Widget>[
-                  _TodayMetricCard(
-                    kind: _TodayMetricCardKind.mood,
-                    titlePrefix: "",
-                    highlightedWord: "기분",
-                    titleSuffix: "은 어떤가요?",
-                    subtitle: "오늘 지속적인 하루 기분을 골라주세요",
-                    cardWidth: _cardWidth,
-                    options: _TodayMeSection._moodOptions,
-                    highlightColor: brand.c500,
-                    selectedBackgroundColor: brand.c100,
-                    selectedBorderColor: brand.c500,
-                    defaultBorderColor: brand.c200,
-                    selectedIndex: checkin?.moodIndex,
-                    onOptionTap: (int index) {
-                      _handleMetricOptionTap(
-                        metric: DailyCheckinMetric.mood,
-                        selectedIndex: index,
-                        cardIndex: 0,
-                        totalCards: 3,
-                      );
-                    },
-                  ),
-                  _TodayMetricCard(
-                    kind: _TodayMetricCardKind.energy,
-                    titlePrefix: "지금 ",
-                    highlightedWord: "에너지",
-                    titleSuffix: "는 어떤가요?",
-                    subtitle: "오늘 하루 컨디션 상태를 골라주세요",
-                    cardWidth: _cardWidth,
-                    options: _TodayMeSection._energyOptions,
-                    highlightColor: const Color(0xFFED87E5),
-                    selectedBackgroundColor: const Color(0xFFFDF7FF),
-                    selectedBorderColor: const Color(0xFFD9C8FF),
-                    defaultBorderColor: const Color(0xFFEEE1F3),
-                    selectedIndex: checkin?.energyIndex,
-                    onOptionTap: (int index) {
-                      _handleMetricOptionTap(
-                        metric: DailyCheckinMetric.energy,
-                        selectedIndex: index,
-                        cardIndex: 1,
-                        totalCards: 3,
-                      );
-                    },
-                  ),
-                  _TodayMetricCard(
-                    kind: _TodayMetricCardKind.stress,
-                    titlePrefix: "지금 ",
-                    highlightedWord: "스트레스",
-                    titleSuffix: "는 어떤가요?",
-                    subtitle: "오늘 하루 머릿속은 어떤가요?",
-                    cardWidth: _cardWidth,
-                    options: _TodayMeSection._stressOptions,
-                    highlightColor: const Color(0xFFFF9F45),
-                    selectedBackgroundColor: const Color(0xFFFFFAF5),
-                    selectedBorderColor: const Color(0xFFFFD7B5),
-                    defaultBorderColor: const Color(0xFFFFF1E6),
-                    selectedIndex: checkin?.stressIndex,
-                    onOptionTap: (int index) {
-                      _handleMetricOptionTap(
-                        metric: DailyCheckinMetric.stress,
-                        selectedIndex: index,
-                        cardIndex: 2,
-                        totalCards: 3,
-                      );
-                    },
-                  ),
-                ];
-                final bool hasCompletedAllMetrics =
-                    checkin?.moodIndex != null &&
-                    checkin?.energyIndex != null &&
-                    checkin?.stressIndex != null;
-
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Padding(
-                      padding: EdgeInsets.only(left: contentLeadingInset),
-                      child: Text(
-                        "오늘의 나는 어떤가요?",
-                        style: AppTypography.headingSmall.copyWith(
-                          color: AppNeutralColors.grey900,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.s16),
-                    if (!hasCompletedAllMetrics) ...<Widget>[
-                      Padding(
-                        padding: EdgeInsets.only(left: contentLeadingInset),
-                        child: _TodayMetricProgressBar(
-                          currentStep: _currentCardIndex + 1,
-                          totalSteps: cards.length,
-                        ),
-                      ),
-                      const SizedBox(height: AppSpacing.s16),
-                    ],
-                    SizedBox(
-                      height: 425 + (_cardShadowInset * 2),
-                      child: OverflowBox(
-                        alignment: Alignment.topLeft,
-                        minWidth: viewportWidth,
-                        maxWidth: viewportWidth,
-                        child: SizedBox(
-                          width: viewportWidth,
-                          child: PageView.builder(
-                            controller: controller,
-                            scrollDirection: Axis.horizontal,
-                            physics: const ClampingScrollPhysics(),
-                            clipBehavior: Clip.none,
-                            padEnds: true,
-                            onPageChanged: (int index) {
-                              if (_currentCardIndex == index) {
-                                return;
-                              }
-                              setState(() {
-                                _currentCardIndex = index;
-                              });
-                            },
-                            itemCount: cards.length,
-                            itemBuilder: (BuildContext context, int index) {
-                              return Padding(
-                                padding: EdgeInsets.only(
-                                  top: _cardShadowInset,
-                                  bottom: _cardShadowInset,
-                                  right: index == cards.length - 1
-                                      ? 0
-                                      : _cardGap,
-                                ),
-                                child: Align(
-                                  alignment: Alignment.topLeft,
-                                  child: cards[index],
-                                ),
-                              );
-                            },
-                          ),
-                        ),
-                      ),
-                    ),
-                    if (hasCompletedAllMetrics) ...<Widget>[
-                      const SizedBox(height: AppSpacing.s16),
-                      Padding(
-                        padding: EdgeInsets.only(left: contentLeadingInset),
-                        child: _TodayMetricCompletionCard(checkin: checkin!),
-                      ),
-                    ],
-                  ],
-                );
-              },
-            );
-          },
-    );
-  }
-}
-
-enum _TodayMetricCardKind { mood, energy, stress }
-
-class _TodayMetricCard extends StatelessWidget {
-  const _TodayMetricCard({
-    required this.kind,
-    required this.titlePrefix,
-    required this.highlightedWord,
-    required this.titleSuffix,
-    required this.subtitle,
-    required this.cardWidth,
-    required this.options,
-    required this.highlightColor,
-    required this.selectedBackgroundColor,
-    required this.selectedBorderColor,
-    required this.defaultBorderColor,
-    required this.onOptionTap,
-    this.selectedIndex,
-  });
-
-  final _TodayMetricCardKind kind;
-  final String titlePrefix;
-  final String highlightedWord;
-  final String titleSuffix;
-  final String subtitle;
-  final double cardWidth;
-  final List<String> options;
-  final Color highlightColor;
-  final Color selectedBackgroundColor;
-  final Color selectedBorderColor;
-  final Color defaultBorderColor;
-  final int? selectedIndex;
-  final ValueChanged<int> onOptionTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: cardWidth,
-      height: 425,
-      decoration: BoxDecoration(
-        color: AppNeutralColors.white,
-        borderRadius: AppRadius.br16,
-        boxShadow: const <BoxShadow>[
-          BoxShadow(
-            color: Color(0x0F000000),
-            offset: Offset(0, 2),
-            blurRadius: 8,
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: AppRadius.br16,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
-          child: Column(
-            children: <Widget>[
-              Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: <Widget>[
-                  RichText(
-                    textAlign: TextAlign.center,
-                    text: TextSpan(
-                      style: AppTypography.headingSmall.copyWith(
-                        color: AppNeutralColors.grey900,
-                      ),
-                      children: <TextSpan>[
-                        TextSpan(text: titlePrefix),
-                        TextSpan(
-                          text: highlightedWord,
-                          style: AppTypography.headingSmall.copyWith(
-                            color: highlightColor,
-                          ),
-                        ),
-                        TextSpan(text: titleSuffix),
-                      ],
-                    ),
-                  ),
-                  Text(
-                    subtitle,
-                    textAlign: TextAlign.center,
-                    style: AppTypography.bodySmallMedium.copyWith(
-                      color: AppNeutralColors.grey400,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: AppSpacing.s24),
-              SizedBox(
-                height: 288,
-                width: double.infinity,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: List<Widget>.generate(options.length, (int i) {
-                    final bool isLast = i == options.length - 1;
-                    return Padding(
-                      padding: EdgeInsets.only(
-                        bottom: isLast ? 0 : AppSpacing.s12,
-                      ),
-                      child: _ChoicePill(
-                        text: options[i],
-                        selected: selectedIndex == i,
-                        selectedBackgroundColor: selectedBackgroundColor,
-                        selectedBorderColor: selectedBorderColor,
-                        defaultBorderColor: defaultBorderColor,
-                        onTap: () => onOptionTap(i),
-                      ),
-                    );
-                  }),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ChoicePill extends StatelessWidget {
-  const _ChoicePill({
-    required this.text,
-    required this.onTap,
-    required this.selectedBackgroundColor,
-    required this.selectedBorderColor,
-    required this.defaultBorderColor,
-    this.selected = false,
-  });
-
-  final String text;
-  final VoidCallback onTap;
-  final Color selectedBackgroundColor;
-  final Color selectedBorderColor;
-  final Color defaultBorderColor;
-  final bool selected;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: double.infinity,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: selected ? selectedBackgroundColor : AppNeutralColors.white,
-          borderRadius: AppRadius.pill,
-          border: Border.all(
-            color: selected ? selectedBorderColor : defaultBorderColor,
-          ),
-        ),
-        child: Material(
-          color: Colors.transparent,
-          borderRadius: AppRadius.pill,
-          child: InkWell(
-            onTap: onTap,
-            borderRadius: AppRadius.pill,
-            child: Container(
-              height: 48,
-              padding: EdgeInsets.only(left: 24, right: selected ? 16 : 24),
-              alignment: Alignment.centerLeft,
-              child: Row(
-                children: <Widget>[
-                  AppEmojiText(
-                    text,
-                    style: AppTypography.buttonMedium.copyWith(
-                      color: AppNeutralColors.grey800,
-                    ),
-                  ),
-                  if (selected) ...<Widget>[
-                    const Spacer(),
-                    Icon(
-                      Icons.check_rounded,
-                      size: 16,
-                      color: selectedBorderColor,
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _TodayMetricProgressBar extends StatelessWidget {
-  const _TodayMetricProgressBar({
-    required this.currentStep,
-    required this.totalSteps,
-  });
-
-  final int currentStep;
-  final int totalSteps;
-
-  @override
-  Widget build(BuildContext context) {
-    final BrandScale brand = context.appBrandScale;
-    final double progress = totalSteps == 0 ? 0 : currentStep / totalSteps;
-    return SizedBox(
-      width: 350,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Text(
-            "질문 $currentStep/$totalSteps",
-            style: AppTypography.captionSmall.copyWith(
-              color: AppNeutralColors.grey400,
-            ),
-          ),
-          const SizedBox(height: AppSpacing.s8),
-          ClipRRect(
-            borderRadius: AppRadius.pill,
-            child: SizedBox(
-              height: 6,
-              child: Stack(
-                fit: StackFit.expand,
-                children: <Widget>[
-                  ColoredBox(color: brand.c100),
-                  FractionallySizedBox(
-                    widthFactor: progress.clamp(0.0, 1.0),
-                    alignment: Alignment.centerLeft,
-                    child: ColoredBox(color: brand.c400),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _TodayMetricCompletionCard extends StatelessWidget {
-  const _TodayMetricCompletionCard({required this.checkin});
-
-  final DailyCheckinRecord checkin;
-
-  static const List<String> _rowQuestions = <String>[
-    "오늘 나의 기분은?",
-    "오늘 나의 에너지는?",
-    "오늘 나의 스트레스는?",
-  ];
-
-  String _optionLabel(List<String> options, int? index) {
-    if (index == null || index < 0 || index >= options.length) {
-      return "-";
-    }
-    return options[index];
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final BrandScale brand = context.appBrandScale;
-    final List<String> answers = <String>[
-      _optionLabel(_TodayMeSection._moodOptions, checkin.moodIndex),
-      _optionLabel(_TodayMeSection._energyOptions, checkin.energyIndex),
-      _optionLabel(_TodayMeSection._stressOptions, checkin.stressIndex),
-    ];
-
-    return Container(
-      width: 350,
-      constraints: const BoxConstraints(minHeight: 161),
-      padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
-      decoration: BoxDecoration(
-        color: brand.c100,
-        borderRadius: AppRadius.br16,
-        border: Border.all(color: brand.c400),
-        boxShadow: const <BoxShadow>[
-          BoxShadow(
-            color: Color(0x0A000000),
-            offset: Offset(0, 2),
-            blurRadius: 4,
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Icon(Icons.check_rounded, size: 24, color: brand.c500),
-              const SizedBox(width: AppSpacing.s8),
-              Text(
-                "모든 감정 질문에 답변했습니다!",
-                style: AppTypography.heading2XSmall.copyWith(color: brand.c500),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.s16),
-          Column(
-            children: List<Widget>.generate(_rowQuestions.length, (int index) {
-              final bool isLast = index == _rowQuestions.length - 1;
-              return Padding(
-                padding: EdgeInsets.only(bottom: isLast ? 0 : 9),
-                child: Row(
-                  children: <Widget>[
-                    Expanded(
-                      child: Text(
-                        _rowQuestions[index],
-                        style: AppTypography.bodySmallSemiBold.copyWith(
-                          color: AppNeutralColors.grey700,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: AppSpacing.s12),
-                    AppEmojiText(
-                      answers[index],
-                      textAlign: TextAlign.right,
-                      style: AppTypography.bodySmallSemiBold.copyWith(
-                        color: AppNeutralColors.grey700,
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            }),
-          ),
-        ],
       ),
     );
   }

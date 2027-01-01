@@ -108,6 +108,7 @@ flutter:
     - assets/images/onboarding/
     - assets/images/record/
     - assets/images/signup/
+    - assets/images/stickers/
     - assets/images/question/
 
   fonts:
