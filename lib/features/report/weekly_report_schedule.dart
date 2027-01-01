@@ -36,6 +36,44 @@ class WeeklyReportWindow {
 /// 이미 만든 지난 리포트를 다시 만들지 않도록 예전 기준을 그대로 남겨 둔다.
 final DateTime weeklyReportMondayStart = DateTime(2027, 2, 1);
 
+/// 다음 주간 리포트가 나오는 때. 알림을 맞출 때 쓴다.
+DateTime nextWeeklyReportAt(DateTime now) {
+  DateTime nextOn(int weekday) {
+    final DateTime slot = DateTime(
+      now.year,
+      now.month,
+      now.day + (weekday - now.weekday) % 7,
+      8,
+    );
+    final DateTime clock = DateTime(
+      now.year,
+      now.month,
+      now.day,
+      now.hour,
+      now.minute,
+      now.second,
+    );
+    return slot.isAfter(clock)
+        ? slot
+        : DateTime(slot.year, slot.month, slot.day + 7, 8);
+  }
+
+  final DateTime sunday = nextOn(DateTime.sunday);
+  // 바뀌기 전날인 일요일에는 리포트가 나오지 않는다.
+  final DateTime lastSunday = DateTime(
+    weeklyReportMondayStart.year,
+    weeklyReportMondayStart.month,
+    weeklyReportMondayStart.day - 1,
+  );
+  if (sunday.isBefore(lastSunday)) {
+    return sunday;
+  }
+  final DateTime monday = nextOn(DateTime.monday);
+  return monday.isBefore(weeklyReportMondayStart)
+      ? weeklyReportMondayStart.add(const Duration(hours: 8))
+      : monday;
+}
+
 bool _usesMondayWeek(DateTime date) => !date.isBefore(weeklyReportMondayStart);
 
 WeeklyReportWindow weeklyReportWindowForSlotAnchor(DateTime slotAnchor) {

@@ -17,6 +17,7 @@ import "../home/home_character_selection_store.dart";
 import "../more/notification_prefs_keys.dart";
 import "../question/today_question_prompt_store.dart";
 import "../question/today_question_store.dart";
+import "../report/weekly_report_schedule.dart";
 import "daily_question_notification_plan.dart";
 import "notification_schedule_calculator.dart";
 
@@ -712,22 +713,19 @@ Future<void> _scheduleDaily({required int hour, required int minute}) async {
 Future<void> _scheduleWeeklyReportNotification() async {
   await _notifications.cancel(_weeklyReportNotificationId);
   final tz.TZDateTime now = tz.TZDateTime.now(tz.local);
-  final int daysUntilSunday = (DateTime.sunday - now.weekday) % 7;
-  tz.TZDateTime scheduled = tz.TZDateTime(
+  final DateTime next = nextWeeklyReportAt(now);
+  final tz.TZDateTime scheduled = tz.TZDateTime(
     tz.local,
-    now.year,
-    now.month,
-    now.day,
-    8,
-  ).add(Duration(days: daysUntilSunday));
-  if (!scheduled.isAfter(now)) {
-    scheduled = scheduled.add(const Duration(days: 7));
-  }
+    next.year,
+    next.month,
+    next.day,
+    next.hour,
+  );
   _logNotification("schedule weekly report notification for $scheduled");
   await _zonedScheduleBestEffort(
     id: _weeklyReportNotificationId,
     title: "주간 리포트가 나왔어요",
-    body: "지난 7일 기록을 돌아보러 와보세요.",
+    body: "지난주에 쓴 글을 돌아보러 와보세요.",
     scheduledDate: scheduled,
     matchDateTimeComponents: DateTimeComponents.dayOfWeekAndTime,
   );

@@ -101,4 +101,17 @@ void main() {
       );
     });
   });
+
+  test("finds when the next weekly report comes out", () {
+    expect(nextWeeklyReportAt(DateTime(2027, 1, 20)), DateTime(2027, 1, 24, 8));
+    expect(
+      nextWeeklyReportAt(DateTime(2027, 1, 24, 7)),
+      DateTime(2027, 1, 24, 8),
+    );
+    expect(
+      nextWeeklyReportAt(DateTime(2027, 1, 24, 8)),
+      DateTime(2027, 2, 1, 8),
+    );
+    expect(nextWeeklyReportAt(DateTime(2027, 2, 3)), DateTime(2027, 2, 8, 8));
+  });
 }

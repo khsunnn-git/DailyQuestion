@@ -19,6 +19,7 @@ import "../report/report_api_client.dart";
 import "../report/report_aggregation_service.dart";
 import "../report/report_detail.dart";
 import "../report/report_models.dart";
+import "../report/weekly_report_schedule.dart";
 import "../report/report_source_signature.dart";
 import "record_journal_tab.dart";
 import "record_panel.dart";
@@ -1068,7 +1069,10 @@ class _AiReportEntryCardState extends State<_AiReportEntryCard>
     switch (_selected) {
       case _AiReportPeriod.weekly:
         if (option == null) {
-          return "주간 리포트는 매주 월요일 오전 8시에 만들어요";
+          final String weekday = nowInKst().isBefore(weeklyReportMondayStart)
+              ? "일요일"
+              : "월요일";
+          return "주간 리포트는 매주 $weekday 오전 8시에 만들어요";
         }
         return "${_weeklyRangeLabel(option.startDate, option.endDate)} 글로 "
             "${_nextGenerationLabel(option.generatedAt)}에 만들어요";
