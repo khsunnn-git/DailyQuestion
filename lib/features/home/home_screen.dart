@@ -15,6 +15,7 @@ import "next_character_coming_soon_popup.dart";
 import "my_record_detail_screen.dart";
 import "home_bubble_messages.dart";
 import "home_character_assets.dart";
+import "home_character_tap_reaction.dart";
 import "home_dog_character.dart";
 import "home_fish_growth.dart";
 import "home_blink_character.dart";
@@ -1012,6 +1013,13 @@ class _HomeHeroFishImage extends StatelessWidget {
   final double treeLeafScale;
 
   @override
+    return HomeCharacterTapReaction(
+      size: size,
+      child: _buildCharacter(context),
+    );
+  }
+
+  Widget _buildCharacter(BuildContext context) {
   Widget build(BuildContext context) {
     if (characterType == HomeCharacterType.dog) {
       return HomeDogCharacter(
