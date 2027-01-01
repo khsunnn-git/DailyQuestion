@@ -153,7 +153,6 @@ class HomeScreen extends StatelessWidget {
                           _RecordStreakSection(),
                           const SizedBox(height: AppSpacing.s24),
                           _TodayRecordSection(),
-                          const SizedBox(height: AppSpacing.s24),
                           const _TodayMeSection(),
                           const SizedBox(height: AppSpacing.s24),
                           _InviteFriendsBanner(),
@@ -1013,6 +1012,7 @@ class _HomeHeroFishImage extends StatelessWidget {
   final double treeLeafScale;
 
   @override
+  Widget build(BuildContext context) {
     return HomeCharacterTapReaction(
       size: size,
       child: _buildCharacter(context),
@@ -1020,7 +1020,6 @@ class _HomeHeroFishImage extends StatelessWidget {
   }
 
   Widget _buildCharacter(BuildContext context) {
-  Widget build(BuildContext context) {
     if (characterType == HomeCharacterType.dog) {
       return HomeDogCharacter(
         growthLevel: growthLevel,
@@ -2780,8 +2779,7 @@ class _TodayRecordSectionState extends State<_TodayRecordSection>
   Widget build(BuildContext context) {
     return ValueListenableBuilder<List<TodayQuestionRecord>>(
       valueListenable: TodayQuestionStore.instance,
-      builder: (BuildContext context, List<TodayQuestionRecord> allRecords, Widget? child) {
-        final int totalRecordCount = allRecords.length;
+      builder: (BuildContext context, List<TodayQuestionRecord> allRecords, _) {
         return FutureBuilder<List<PublicTodayRecord>>(
           future: _loadVisiblePublicRecords(),
           builder:
@@ -2796,25 +2794,37 @@ class _TodayRecordSectionState extends State<_TodayRecordSection>
                 final List<PublicTodayRecord> records = fetchedRecords
                     .take(5)
                     .toList(growable: false);
-                final bool hasRecords = records.isNotEmpty;
+                if (records.isEmpty) {
+                  // 보여줄 기록이 없으면 제목을 숨기고, 아직 답하지 않은
+                  // 사용자에게는 오늘의 질문에 답하도록 권한다.
+                  if (!snapshot.hasData ||
+                      TodayQuestionStore.instance.hasRecordForTodayKst) {
+                    return const SizedBox.shrink();
+                  }
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: AppSpacing.s24),
+                    child: _TodayAnswerPromptCard(
+                      recordCount: allRecords.length,
+                      onTap: () => HomeScreen.openTodayQuestionAnswer(context),
+                    ),
+                  );
+                }
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
                     InkWell(
-                      onTap: hasRecords
-                          ? () async {
-                              await HomeScreen.openTodayRecords(
-                                context,
-                                questionDateKey: _todayKey,
-                                questionText: questionText,
-                                initialRecords: fetchedRecords,
-                              );
-                              if (!mounted) {
-                                return;
-                              }
-                              setState(() {});
-                            }
-                          : null,
+                      onTap: () async {
+                        await HomeScreen.openTodayRecords(
+                          context,
+                          questionDateKey: _todayKey,
+                          questionText: questionText,
+                          initialRecords: fetchedRecords,
+                        );
+                        if (!mounted) {
+                          return;
+                        }
+                        setState(() {});
+                      },
                       borderRadius: BorderRadius.circular(8),
                       child: Row(
                         children: <Widget>[
@@ -2835,98 +2845,92 @@ class _TodayRecordSectionState extends State<_TodayRecordSection>
                       ),
                     ),
                     const SizedBox(height: 16),
-                    if (hasRecords)
-                      LayoutBuilder(
-                        builder: (BuildContext context, BoxConstraints constraints) {
-                          final double listWidth = constraints.maxWidth;
-                          final double viewportFraction =
-                              ((_recordCardWidth + _recordCardGap) / listWidth)
-                                  .clamp(0.0, 1.0);
-                          final PageController controller = _resolveController(
-                            viewportFraction,
-                          );
-                          return SizedBox(
-                            height: _recordCardHeight + 6,
+                    LayoutBuilder(
+                      builder: (BuildContext context, BoxConstraints constraints) {
+                        final double listWidth = constraints.maxWidth;
+                        final double viewportFraction =
+                            ((_recordCardWidth + _recordCardGap) / listWidth)
+                                .clamp(0.0, 1.0);
+                        final PageController controller = _resolveController(
+                          viewportFraction,
+                        );
+                        return SizedBox(
+                          height: _recordCardHeight + 6,
+                          child: SizedBox(
+                            width: listWidth,
                             child: SizedBox(
                               width: listWidth,
-                              child: SizedBox(
-                                width: listWidth,
-                                child: ScrollConfiguration(
-                                  behavior: const MaterialScrollBehavior()
-                                      .copyWith(
-                                        dragDevices: <PointerDeviceKind>{
-                                          PointerDeviceKind.touch,
-                                          PointerDeviceKind.mouse,
-                                          PointerDeviceKind.trackpad,
-                                          PointerDeviceKind.stylus,
-                                          PointerDeviceKind.invertedStylus,
-                                        },
-                                      ),
-                                  child: PageView.builder(
-                                    controller: controller,
-                                    scrollDirection: Axis.horizontal,
-                                    physics: const ClampingScrollPhysics(),
-                                    clipBehavior: Clip.none,
-                                    padEnds: true,
-                                    itemCount: records.length,
-                                    itemBuilder:
-                                        (
-                                          BuildContext context,
-                                          int index,
-                                        ) => Padding(
-                                          padding: EdgeInsets.only(
-                                            top: 3,
-                                            bottom: 3,
-                                            right: index == records.length - 1
-                                                ? 0
-                                                : _recordCardGap,
-                                          ),
-                                          child: _TodayRecordCard(
-                                            key: ValueKey<String>(
-                                              _likeTargetId(records[index]),
-                                            ),
-                                            record: records[index],
-                                            isLiked: _likedRecordIds.contains(
-                                              _likeTargetId(records[index]),
-                                            ),
-                                            likeCount:
-                                                _likeCountOverrides[_likeTargetId(
-                                                  records[index],
-                                                )] ??
-                                                records[index].likeCount,
-                                            width: _recordCardWidth,
-                                            onLikeTap: () => _toggleRecordLike(
-                                              records[index],
-                                            ),
-                                            onTap: () async {
-                                              final PublicRecordDetailResult?
-                                              result =
-                                                  await HomeScreen.openPublicRecordDetail(
-                                                    context,
-                                                    record: records[index],
-                                                    questionDateKey: _todayKey,
-                                                    questionText: questionText,
-                                                  );
-                                              if (!mounted || result == null) {
-                                                return;
-                                              }
-                                              setState(() {});
-                                            },
-                                          ),
+                              child: ScrollConfiguration(
+                                behavior: const MaterialScrollBehavior()
+                                    .copyWith(
+                                      dragDevices: <PointerDeviceKind>{
+                                        PointerDeviceKind.touch,
+                                        PointerDeviceKind.mouse,
+                                        PointerDeviceKind.trackpad,
+                                        PointerDeviceKind.stylus,
+                                        PointerDeviceKind.invertedStylus,
+                                      },
+                                    ),
+                                child: PageView.builder(
+                                  controller: controller,
+                                  scrollDirection: Axis.horizontal,
+                                  physics: const ClampingScrollPhysics(),
+                                  clipBehavior: Clip.none,
+                                  padEnds: true,
+                                  itemCount: records.length,
+                                  itemBuilder:
+                                      (
+                                        BuildContext context,
+                                        int index,
+                                      ) => Padding(
+                                        padding: EdgeInsets.only(
+                                          top: 3,
+                                          bottom: 3,
+                                          right: index == records.length - 1
+                                              ? 0
+                                              : _recordCardGap,
                                         ),
-                                  ),
+                                        child: _TodayRecordCard(
+                                          key: ValueKey<String>(
+                                            _likeTargetId(records[index]),
+                                          ),
+                                          record: records[index],
+                                          isLiked: _likedRecordIds.contains(
+                                            _likeTargetId(records[index]),
+                                          ),
+                                          likeCount:
+                                              _likeCountOverrides[_likeTargetId(
+                                                records[index],
+                                              )] ??
+                                              records[index].likeCount,
+                                          width: _recordCardWidth,
+                                          onLikeTap: () => _toggleRecordLike(
+                                            records[index],
+                                          ),
+                                          onTap: () async {
+                                            final PublicRecordDetailResult?
+                                            result =
+                                                await HomeScreen.openPublicRecordDetail(
+                                                  context,
+                                                  record: records[index],
+                                                  questionDateKey: _todayKey,
+                                                  questionText: questionText,
+                                                );
+                                            if (!mounted || result == null) {
+                                              return;
+                                            }
+                                            setState(() {});
+                                          },
+                                        ),
+                                      ),
                                 ),
                               ),
                             ),
-                          );
-                        },
-                      )
-                    else
-                      _TodayRecordEmptyCard(
-                        recordCount: totalRecordCount,
-                        onTap: () =>
-                            HomeScreen.openTodayQuestionAnswer(context),
-                      ),
+                          ),
+                        );
+                      },
+                    ),
+                    const SizedBox(height: AppSpacing.s24),
                   ],
                 );
               },
@@ -2936,8 +2940,8 @@ class _TodayRecordSectionState extends State<_TodayRecordSection>
   }
 }
 
-class _TodayRecordEmptyCard extends StatelessWidget {
-  const _TodayRecordEmptyCard({required this.recordCount, required this.onTap});
+class _TodayAnswerPromptCard extends StatelessWidget {
+  const _TodayAnswerPromptCard({required this.recordCount, required this.onTap});
 
   final int recordCount;
   final VoidCallback onTap;
@@ -2986,7 +2990,7 @@ class _TodayRecordEmptyCard extends StatelessWidget {
               ),
               const SizedBox(height: AppSpacing.s8),
               Text(
-                "오늘 첫 번째로 기록해보실래요?",
+                "오늘의 질문에 답해볼까요?",
                 style: AppTypography.bodySmallSemiBold.copyWith(
                   color: brand.c500,
                 ),

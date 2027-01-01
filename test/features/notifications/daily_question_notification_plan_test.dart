@@ -25,6 +25,7 @@ void main() {
     int activeStreakDays = 0,
     Map<int, String> questions = const <int, String>{},
     String? hint,
+    Set<int> revisitedDays = const <int>{},
   }) {
     return planDailyQuestionNotifications(
       now: now,
@@ -36,6 +37,7 @@ void main() {
       activeStreakDays: activeStreakDays,
       questions: questions,
       nextAnswerHintTitle: hint,
+      revisitedDays: revisitedDays,
     );
   }
 
@@ -202,5 +204,37 @@ void main() {
         .toSet();
     expect(ids, hasLength(items.length));
     expect(allDailyQuestionPlanIds().toSet().containsAll(ids), isTrue);
+  });
+
+  test("uses the revisit title on a quarterly question day", () {
+    final List<PlannedNotification> daily = ofKind(
+      plan(
+        now: at(7, 8),
+        hint: "오늘 쓰면 물고기가 자라요!",
+        revisitedDays: <int>{0, 2},
+      ),
+      PlannedNotificationKind.daily,
+    ).toList();
+    expect(daily[0].title, dailyQuestionRevisitTitle);
+    expect(daily[1].title, dailyQuestionDefaultTitle);
+    expect(daily[2].title, dailyQuestionRevisitTitle);
+  });
+
+  test("finds questions answered about three months earlier", () {
+    expect(
+      revisitedQuestionDays(
+        today: DateTime(2027, 4, 4),
+        questions: <int, String>{
+          0: "요즘 잘하고 있다고\n느끼는 건?",
+          1: "요즘 자주 듣는 노래는?",
+          2: "작년에 답한 질문은?",
+        },
+        answeredQuestions: <({String question, DateTime date})>[
+          (question: "요즘 잘하고 있다고 느끼는 건?", date: DateTime(2027, 1, 12)),
+          (question: "작년에 답한 질문은?", date: DateTime(2026, 4, 6)),
+        ],
+      ),
+      <int>{0},
+    );
   });
 }

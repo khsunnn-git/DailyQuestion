@@ -10,6 +10,7 @@ import "period_report_aggregation_service.dart";
 import "report_aggregation_service.dart";
 import "report_api_client.dart";
 import "report_models.dart";
+import "report_source_signature.dart";
 
 final AiReportRegenerationService _aiReportRegenerationService =
     AiReportRegenerationService();
@@ -105,12 +106,29 @@ class AiReportRegenerationService {
     final Map<String, CachedAiReportEntry> cached = await _cacheStore.readAll();
     for (final _AiReportRegenerationTarget target in targets) {
       final CachedAiReportEntry? entry = cached[target.cacheKey];
-      if (entry != null && !_shouldRefresh(entry.report)) {
+      // 지난 기간의 빈 날을 나중에 채우면 값이 달라져 리포트를 다시 만든다.
+      final String sourceSignature = reportSourceSignature(
+        records: records,
+        startDate: target.startDate,
+        endDate: target.endDate,
+      );
+      if (entry != null &&
+          !_shouldRefresh(entry.report) &&
+          entry.effectiveSourceSignature == sourceSignature) {
         continue;
       }
 
-      final CachedAiReportEntry? regenerated = await _regenerateTarget(target);
+      final CachedAiReportEntry? regenerated = await _regenerateTarget(
+        target,
+        sourceSignature: sourceSignature,
+      );
       if (regenerated == null) {
+        continue;
+      }
+      if (entry != null &&
+          _shouldRefresh(regenerated.report) &&
+          !_shouldRefresh(entry.report)) {
+        // AI 분석에 실패하면 기존 리포트를 지우지 않고 다음에 다시 시도한다.
         continue;
       }
       cached[target.cacheKey] = regenerated;
@@ -123,8 +141,9 @@ class AiReportRegenerationService {
   }
 
   Future<CachedAiReportEntry?> _regenerateTarget(
-    _AiReportRegenerationTarget target,
-  ) async {
+    _AiReportRegenerationTarget target, {
+    required String sourceSignature,
+  }) async {
     late final ReportAnalyzePayload payload;
     late final WeeklyAiReport fallbackReport;
 
@@ -203,6 +222,7 @@ class AiReportRegenerationService {
       endDate: target.endDate,
       payload: payload,
       report: report,
+      sourceSignature: sourceSignature,
     );
   }
 

@@ -67,7 +67,8 @@ class TodayQuestionPromptStore extends ValueNotifier<TodayQuestionPromptState> {
   TodayQuestionPromptStore._() : super(TodayQuestionPromptState.initial());
 
   static final TodayQuestionPromptStore instance = TodayQuestionPromptStore._();
-  static const String _questionCacheKeyPrefix = "today_question_cache_";
+  // 질문 365개를 새로 짜면서 미리 저장해 둔 예전 질문을 쓰지 않도록 v2로 올렸다.
+  static const String _questionCacheKeyPrefix = "today_question_cache_v2_";
 
   SharedPreferences? _prefs;
   bool _initialized = false;
@@ -142,6 +143,24 @@ class TodayQuestionPromptStore extends ValueNotifier<TodayQuestionPromptState> {
       }
     }
     return Map<int, String>.of(result);
+  }
+
+  /// [date]에 나오는 질문의 갈래(primaryCategory). 알 수 없으면 null.
+  Future<String?> fetchQuestionCategory(
+    DateTime date, {
+    Duration timeout = const Duration(seconds: 3),
+  }) async {
+    if (!_isFirebaseReady()) {
+      return null;
+    }
+    try {
+      final Map<String, dynamic>? data = await _fetchTodayQuestionData(
+        _dayOfYear(DateTime(date.year, date.month, date.day)),
+      ).timeout(timeout);
+      return (data?["primaryCategory"] as String?)?.trim();
+    } catch (_) {
+      return null;
+    }
   }
 
   static bool _isFirebaseReady() {

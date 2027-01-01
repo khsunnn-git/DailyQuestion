@@ -654,6 +654,16 @@ Future<void> _scheduleDaily({required int hour, required int minute}) async {
           .characterType,
       totalRecordCount: totalRecordCount,
     ),
+    revisitedDays: revisitedQuestionDays(
+      today: now,
+      questions: questions,
+      answeredQuestions: store.value
+          .where((TodayQuestionRecord item) => item.questionText != null)
+          .map(
+            (TodayQuestionRecord item) =>
+                (question: item.questionText!, date: toKst(item.createdAt)),
+          ),
+    ),
   );
   if (!recordsLoaded) {
     // 기록을 아직 못 불러왔으면 오늘 답했는지 모르므로 오늘 저녁 리마인드는 보류한다.

@@ -28,6 +28,7 @@ import "../report/period_report_aggregation_service.dart";
 import "../report/report_api_client.dart";
 import "../report/report_aggregation_service.dart";
 import "../report/report_models.dart";
+import "../report/report_source_signature.dart";
 import "annual_record_screen.dart";
 import "my_record_detail_screen.dart";
 
@@ -2066,13 +2067,13 @@ class _StreakCard extends StatelessWidget {
     if (missingDays >= 7) {
       return const _StreakCardCopy(
         title: "오늘부터\n새롭게 시작해볼까요?",
-        body: "연속 7일 이상 쉬면 연속 기록이 초기화돼요!\n나의 지난 기록에서 질문들을 작성해보세요!",
+        body: "빈 날의 질문에 답하면 연속 기록이 이어져요!\n나의 지난 기록에서 질문들을 작성해보세요!",
       );
     }
     if (missingDays >= 5) {
       return const _StreakCardCopy(
         title: "기다려요!\n오늘 하루 더 함께 알아가요!",
-        body: "연속 7일 이상 쉬면 연속 기록이 초기화돼요!\n나의 지난 기록에서 질문들을 작성해보세요!",
+        body: "빈 날의 질문에 답하면 연속 기록이 이어져요!\n나의 지난 기록에서 질문들을 작성해보세요!",
       );
     }
     return _StreakCardCopy(
@@ -2229,13 +2230,40 @@ class _AiReportEntryCardState extends State<_AiReportEntryCard>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _selected = _defaultSelectedPeriod(now: nowInKst());
+    TodayQuestionStore.instance.addListener(_handleRecordsChanged);
     unawaited(_bootstrapAiReports());
   }
 
   @override
   void dispose() {
+    TodayQuestionStore.instance.removeListener(_handleRecordsChanged);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  /// 지난 기간의 빈 날을 채우면 보고 있던 리포트를 새 답변으로 다시 만든다.
+  void _handleRecordsChanged() {
+    if (!mounted) {
+      return;
+    }
+    final _AiReportTarget? target = _selectedTarget();
+    final CachedAiReportEntry? cachedEntry = target == null
+        ? null
+        : _cachedReports[target.cacheKey];
+    if (target == null ||
+        cachedEntry == null ||
+        cachedEntry.effectiveSourceSignature == _sourceSignatureFor(target)) {
+      return;
+    }
+    unawaited(_ensureSelectedReportLoaded());
+  }
+
+  String _sourceSignatureFor(_AiReportTarget target) {
+    return reportSourceSignature(
+      records: TodayQuestionStore.instance.value,
+      startDate: target.startDate,
+      endDate: target.endDate,
+    );
   }
 
   @override
@@ -2581,15 +2609,18 @@ class _AiReportEntryCardState extends State<_AiReportEntryCard>
         current.status == _AiGeneratedReportLoadStatus.loading) {
       return;
     }
-    if (!forceRefresh &&
-        current.status == _AiGeneratedReportLoadStatus.success &&
-        !_shouldRefreshStaleAiReport(current.report)) {
+
+    // 기록을 불러오기 전에 비교하면 모두 달라진 것처럼 보이므로 먼저 기다린다.
+    await TodayQuestionStore.instance.initialize();
+    if (!mounted) {
       return;
     }
 
-    if (!forceRefresh &&
-        cachedEntry != null &&
-        !_shouldRefreshStaleAiReport(cachedEntry.report)) {
+    // 답변이 그대로면 저장해 둔 리포트를 보여주고, 달라졌을 때만 다시 만든다.
+    final String sourceSignature = _sourceSignatureFor(target);
+    if (cachedEntry != null &&
+        !_shouldRefreshStaleAiReport(cachedEntry.report) &&
+        cachedEntry.effectiveSourceSignature == sourceSignature) {
       setState(() {
         _reportStates[target.cacheKey] = _AiGeneratedReportLoadState.success(
           report: cachedEntry.report,
@@ -2608,6 +2639,7 @@ class _AiReportEntryCardState extends State<_AiReportEntryCard>
     try {
       late final ReportAnalyzePayload payload;
       late final WeeklyAiReport report;
+      String savedSignature = sourceSignature;
 
       debugPrint(
         "[ai_report] request api ${target.cacheKey} "
@@ -2637,6 +2669,9 @@ class _AiReportEntryCardState extends State<_AiReportEntryCard>
             report = cachedEntry?.report.isFromOpenAi == true
                 ? cachedEntry!.report
                 : fallbackReport;
+            savedSignature = cachedEntry?.report.isFromOpenAi == true
+                ? cachedEntry!.effectiveSourceSignature
+                : sourceSignature;
           }
         case _AiReportPeriod.monthly:
         case _AiReportPeriod.quarterly:
@@ -2669,6 +2704,9 @@ class _AiReportEntryCardState extends State<_AiReportEntryCard>
             report = cachedEntry?.report.isFromOpenAi == true
                 ? cachedEntry!.report
                 : fallbackReport;
+            savedSignature = cachedEntry?.report.isFromOpenAi == true
+                ? cachedEntry!.effectiveSourceSignature
+                : sourceSignature;
           }
       }
 
@@ -2680,6 +2718,7 @@ class _AiReportEntryCardState extends State<_AiReportEntryCard>
         endDate: target.endDate,
         payload: payload,
         report: report,
+        sourceSignature: savedSignature,
       );
       await _cacheStore.upsert(entry);
       if (!mounted) {

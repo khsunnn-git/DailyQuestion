@@ -10,7 +10,9 @@ import "../../data/local_db/entities/bucket_item_entity.dart";
 import "../../data/local_db/local_database.dart";
 import "../../design_system/design_system.dart";
 import "../notifications/daily_question_notification_scheduler.dart";
+import "../report/ai_report_regeneration_service.dart";
 import "polish_draft_store.dart";
+import "public_share_suggestion.dart";
 import "streak_completion_screen.dart";
 import "today_question_prompt_store.dart";
 import "today_question_store.dart";
@@ -41,7 +43,8 @@ class _TodayQuestionAnswerScreenState extends State<TodayQuestionAnswerScreen> {
   static const Color _allCategoryColor = AppNeutralColors.grey100;
   static const bool _showPolishUi = false;
   static const String _unopenedQuestionMessage = "아직 열어보지 않은 질문입니다.";
-  bool _isPublic = true;
+  // 새 글은 비공개로 시작하고, 사용자가 켰을 때만 전체공개한다.
+  bool _isPublic = false;
   int _polishUsedCount = 0;
   bool _showPolishLoading = false;
   String? _resolvedQuestionText;
@@ -208,6 +211,11 @@ class _TodayQuestionAnswerScreenState extends State<TodayQuestionAnswerScreen> {
         createdAt: savedRecord.createdAt,
       );
 
+      if (!isSameKstDate(savedRecord.createdAt, nowInKst())) {
+        // 지난 날의 답변은 이미 만든 리포트에도 반영한다.
+        unawaited(queueAiReportRegeneration());
+      }
+
       if (isEditMode) {
         if (!mounted) {
           return;
@@ -223,6 +231,11 @@ class _TodayQuestionAnswerScreenState extends State<TodayQuestionAnswerScreen> {
       final DateTime resolvedDate = widget.initialDate ?? now;
       final bool isTodayTarget = isSameKstDate(resolvedDate, now);
       final int streak = TodayQuestionStore.instance.consecutiveRecordDays;
+      await _suggestPublicShareIfNeeded(
+        savedRecord,
+        questionDate: normalizedRecordDate,
+        isToday: isTodayTarget,
+      );
       if (!mounted) {
         return;
       }
@@ -245,6 +258,67 @@ class _TodayQuestionAnswerScreenState extends State<TodayQuestionAnswerScreen> {
     } catch (_) {
       _showBucketToastMessage("저장 중 오류가 발생했어요. 다시 시도해주세요.");
     }
+  }
+
+  /// 가벼운 질문에 비공개로 답했으면 익명으로 나눌지 한 번 묻는다.
+  Future<void> _suggestPublicShareIfNeeded(
+    TodayQuestionRecord record, {
+    required DateTime questionDate,
+    required bool isToday,
+  }) async {
+    if (record.isPublic || !isToday) {
+      return;
+    }
+    final String? category = await TodayQuestionPromptStore.instance
+        .fetchQuestionCategory(questionDate);
+    if (!mounted ||
+        !shouldSuggestPublicShare(
+          questionCategory: category,
+          answer: record.answer,
+          isPublic: record.isPublic,
+          isToday: isToday,
+        )) {
+      return;
+    }
+    final bool? accepted = await showDialog<bool>(
+      context: context,
+      barrierColor: AppPopupTokens.dimmed,
+      builder: (BuildContext dialogContext) {
+        return Center(
+          child: Material(
+            color: Colors.transparent,
+            child: AppPopup(
+              title: "이 답을 익명으로\n나눠볼까요?",
+              body: "오늘 같은 질문에 답한 사람들에게 보여요.\n언제든 다시 비공개로 바꿀 수 있어요.",
+              actions: <Widget>[
+                _ShareSuggestionButton(
+                  label: "나만 볼게요",
+                  backgroundColor: AppNeutralColors.grey100,
+                  foregroundColor: AppNeutralColors.grey600,
+                  onPressed: () => Navigator.of(dialogContext).pop(false),
+                ),
+                _ShareSuggestionButton(
+                  label: "나눠볼게요",
+                  backgroundColor: dialogContext.appBrandScale.c500,
+                  foregroundColor: AppNeutralColors.white,
+                  onPressed: () => Navigator.of(dialogContext).pop(true),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+    if (accepted != true) {
+      return;
+    }
+    await TodayQuestionStore.instance.updateRecord(
+      createdAt: record.createdAt,
+      answer: record.answer,
+      isPublic: true,
+      bucketTags: record.bucketTags,
+      questionText: record.questionText,
+    );
   }
 
   Future<void> _refreshNotificationsAfterAnswer() async {
@@ -1326,6 +1400,45 @@ class _QuestionBucketTagChip extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _ShareSuggestionButton extends StatelessWidget {
+  const _ShareSuggestionButton({
+    required this.label,
+    required this.backgroundColor,
+    required this.foregroundColor,
+    required this.onPressed,
+  });
+
+  final String label;
+  final Color backgroundColor;
+  final Color foregroundColor;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: SizedBox(
+        height: 56,
+        child: FilledButton(
+          onPressed: onPressed,
+          style: FilledButton.styleFrom(
+            backgroundColor: backgroundColor,
+            foregroundColor: foregroundColor,
+            elevation: 0,
+            padding: EdgeInsets.zero,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppSpacing.s8),
+            ),
+          ),
+          child: Text(
+            label,
+            style: AppTypography.buttonLarge.copyWith(color: foregroundColor),
+          ),
+        ),
       ),
     );
   }

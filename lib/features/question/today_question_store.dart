@@ -9,6 +9,7 @@ import "../../data/local_db/entities/answer_record_entity.dart";
 import "../../data/local_db/entities/daily_checkin_entity.dart";
 import "../../data/local_db/local_database.dart";
 import "public_answer_uploader.dart";
+import "record_streak.dart";
 import "user_answer_backup_service.dart";
 
 class TodayQuestionRecord {
@@ -177,30 +178,12 @@ class TodayQuestionStore extends ValueNotifier<List<TodayQuestionRecord>> {
     return latest;
   }
 
+  /// 오늘까지 이어진 연속 기록 일수. 빈 날을 채우면 다시 이어진다.
   int get consecutiveRecordDays {
-    if (value.isEmpty) {
-      return 0;
-    }
-    final Set<DateTime> uniqueDays = value
-        .map((TodayQuestionRecord item) => _questionDateOnly(item))
-        .toSet();
-    final List<DateTime> sorted = uniqueDays.toList()
-      ..sort((a, b) => b.compareTo(a));
-    if (sorted.isEmpty) {
-      return 0;
-    }
-    int streak = 1;
-    DateTime cursor = sorted.first;
-    for (int i = 1; i < sorted.length; i++) {
-      final DateTime expectedPrev = cursor.subtract(const Duration(days: 1));
-      if (sorted[i] == expectedPrev) {
-        streak += 1;
-        cursor = sorted[i];
-      } else {
-        break;
-      }
-    }
-    return streak;
+    return consecutiveRecordDaysUntil(
+      recordedDays: value.map(_questionDateOnly),
+      today: nowInKst(),
+    );
   }
 
   List<bool> weeklyCompletion({DateTime? referenceDate}) {

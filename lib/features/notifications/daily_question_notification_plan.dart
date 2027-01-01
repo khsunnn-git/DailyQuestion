@@ -17,6 +17,7 @@ const int eveningReminderHour = 21;
 const int eveningReminderLatestDailyHour = 20;
 
 const String dailyQuestionDefaultTitle = "오늘의 질문이 도착했어요";
+const String dailyQuestionRevisitTitle = "석 달 전에도 답했던 질문이에요";
 const String dailyQuestionFallbackBody = "내일의 나를 만날 수 있는 소중한 질문 시간!";
 const String eveningReminderDefaultTitle = "오늘 질문, 아직 기다리고 있어요";
 const String eveningReminderFallbackBody = "1분이면 충분해요. 오늘 하루를 남겨 보세요";
@@ -57,6 +58,7 @@ List<int> allDailyQuestionPlanIds() {
 /// [activeStreakDays]는 어제 또는 오늘까지 이어진 연속 기록일(끊겼으면 0).
 /// [nextAnswerHintTitle]은 다음 답변 하나로 캐릭터가 자랄 때의 제목
 /// (예: "오늘 쓰면 물고기가 자라요!")이며, 다음 오늘의 질문 알림 1개에만 쓴다.
+/// [revisitedDays]는 석 달쯤 전에 같은 질문에 답한 날이며, 이 제목을 먼저 쓴다.
 List<PlannedNotification> planDailyQuestionNotifications({
   required tz.TZDateTime now,
   required int hour,
@@ -67,6 +69,7 @@ List<PlannedNotification> planDailyQuestionNotifications({
   required int activeStreakDays,
   Map<int, String> questions = const <int, String>{},
   String? nextAnswerHintTitle,
+  Set<int> revisitedDays = const <int>{},
 }) {
   if (!dailyEnabled) {
     return const <PlannedNotification>[];
@@ -105,7 +108,9 @@ List<PlannedNotification> planDailyQuestionNotifications({
           id: dailyQuestionPlanBaseId + day,
           kind: dailyKind,
           scheduledAt: dailyScheduledAt,
-          title: useHint ? nextAnswerHintTitle : dailyQuestionDefaultTitle,
+          title: revisitedDays.contains(day)
+              ? dailyQuestionRevisitTitle
+              : (useHint ? nextAnswerHintTitle : dailyQuestionDefaultTitle),
           body: question ?? dailyQuestionFallbackBody,
         ),
       );
@@ -142,6 +147,45 @@ List<PlannedNotification> planDailyQuestionNotifications({
     );
   }
   return planned;
+}
+
+/// 석 달쯤 전(70~120일)에 같은 질문에 답한 날을 찾는다.
+///
+/// [questions]의 키는 오늘로부터 지난 일수, [answeredQuestions]는 질문 글과
+/// 답한 질문의 날짜다.
+Set<int> revisitedQuestionDays({
+  required DateTime today,
+  required Map<int, String> questions,
+  required Iterable<({String question, DateTime date})> answeredQuestions,
+}) {
+  final Map<String, List<DateTime>> datesByQuestion =
+      <String, List<DateTime>>{};
+  for (final ({String question, DateTime date}) item in answeredQuestions) {
+    final String? question = _cleanQuestion(item.question);
+    if (question != null) {
+      (datesByQuestion[question] ??= <DateTime>[]).add(item.date);
+    }
+  }
+  final Set<int> result = <int>{};
+  questions.forEach((int day, String raw) {
+    final DateTime askedAt = DateTime.utc(
+      today.year,
+      today.month,
+      today.day + day,
+    );
+    final List<DateTime> dates =
+        datesByQuestion[_cleanQuestion(raw)] ?? const <DateTime>[];
+    final bool revisited = dates.any((DateTime date) {
+      final int gap = askedAt
+          .difference(DateTime.utc(date.year, date.month, date.day))
+          .inDays;
+      return gap >= 70 && gap <= 120;
+    });
+    if (revisited) {
+      result.add(day);
+    }
+  });
+  return result;
 }
 
 String? _cleanQuestion(String? raw) {

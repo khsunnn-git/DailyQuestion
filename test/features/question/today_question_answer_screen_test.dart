@@ -6,7 +6,7 @@ import "package:dailyquestion/features/question/today_question_answer_screen.dar
 import "package:dailyquestion/features/question/today_question_store.dart";
 
 void main() {
-  testWidgets("new answer screen starts with public toggle on", (
+  testWidgets("new answer screen starts with public toggle off", (
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(
@@ -20,7 +20,7 @@ void main() {
     final AppIconToggle toggle = tester.widget<AppIconToggle>(
       find.byType(AppIconToggle),
     );
-    expect(toggle.value, isTrue);
+    expect(toggle.value, isFalse);
   });
 
   testWidgets("editing answer screen keeps existing public state", (

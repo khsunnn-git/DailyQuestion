@@ -4,6 +4,7 @@ import "package:shared_preferences/shared_preferences.dart";
 
 import "../../core/kst_date_time.dart";
 import "report_models.dart";
+import "report_source_signature.dart";
 
 class CachedAiReportEntry {
   const CachedAiReportEntry({
@@ -14,6 +15,7 @@ class CachedAiReportEntry {
     required this.endDate,
     required this.payload,
     required this.report,
+    this.sourceSignature,
   });
 
   final String cacheKey;
@@ -23,6 +25,12 @@ class CachedAiReportEntry {
   final DateTime endDate;
   final ReportAnalyzePayload payload;
   final WeeklyAiReport report;
+
+  /// 이 리포트를 만든 답변을 나타내는 값. 예전에 저장한 리포트에는 없다.
+  final String? sourceSignature;
+
+  String get effectiveSourceSignature =>
+      sourceSignature ?? reportSourceSignatureFromDays(payload.days);
 
   factory CachedAiReportEntry.fromJson(Map<String, dynamic> json) {
     DateTime parseDate(String key) {
@@ -42,6 +50,7 @@ class CachedAiReportEntry {
       report: WeeklyAiReport.fromJson(
         (json["report"] as Map<String, dynamic>?) ?? const <String, dynamic>{},
       ),
+      sourceSignature: json["source_signature"] as String?,
     );
   }
 
@@ -54,6 +63,7 @@ class CachedAiReportEntry {
       "end_date": endDate.toIso8601String(),
       "payload": payload.toJson(),
       "report": report.toJson(),
+      if (sourceSignature != null) "source_signature": sourceSignature,
     };
   }
 }
