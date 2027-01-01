@@ -424,7 +424,12 @@ class ReportAggregationService {
     final List<String> entriesCompact = <String>[];
     final List<String> representativeAnswers = <String>[];
 
-    for (int i = 0; i < 7; i++) {
+    // 2027년 1월 마지막 주처럼 하루가 더 들어가는 주도 있다.
+    final int dayCount =
+        (normalizedEndDate.difference(normalizedStartDate).inHours / 24)
+            .round() +
+        1;
+    for (int i = 0; i < dayCount; i++) {
       final DateTime date = normalizedStartDate.add(Duration(days: i));
       final String dateKey = _yyyymmdd(date);
       final DailyCheckinEntity? checkin = byDateKey[dateKey];
@@ -621,7 +626,7 @@ class ReportAggregationService {
     required WeeklyAiReport report,
     required WeeklyAggregationSnapshot snapshot,
   }) {
-    if (snapshot.recordedDays < 3) {
+    if (snapshot.recordedDays < 3 || report.detail != null) {
       return report;
     }
     final _DayScoreEvidence? bestDay = _pickDayByScore(
@@ -657,6 +662,7 @@ class ReportAggregationService {
       weeklyScore: report.weeklyScore,
       monthlyScore: report.monthlyScore,
       source: report.source,
+      detail: report.detail,
     );
   }
 

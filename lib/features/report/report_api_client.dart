@@ -6,6 +6,7 @@ import "package:flutter/foundation.dart";
 
 import "../profile/user_profile_store.dart";
 import "report_models.dart";
+import "report_request_extras.dart";
 
 class ReportApiClient {
   ReportApiClient({
@@ -24,7 +25,7 @@ class ReportApiClient {
          envBaseUrl: envBaseUrl ?? _envBaseUrl,
        ),
        _httpClient = httpClient ?? HttpClient(),
-       _timeout = timeout ?? const Duration(seconds: 15);
+       _timeout = timeout ?? const Duration(seconds: 45);
 
   static const String _envBaseUrl = String.fromEnvironment(
     "REPORT_API_BASE_URL",
@@ -130,11 +131,56 @@ class ReportApiClient {
     return report;
   }
 
+  /// 같은 질문에 해마다 쓴 글의 비교를 요청한다.
+  Future<Map<String, dynamic>> compareAnnual(Map<String, Object?> body) async {
+    Object? lastError;
+    for (final String baseUrl in _baseUrls) {
+      try {
+        final Uri uri = _analyzeUri(
+          baseUrl,
+        ).replace(path: _annualPath(baseUrl));
+        final HttpClientRequest request = await _httpClient
+            .postUrl(uri)
+            .timeout(_timeout);
+        request.headers.set(HttpHeaders.contentTypeHeader, "application/json");
+        request.add(utf8.encode(jsonEncode(body)));
+        final HttpClientResponse response = await request.close().timeout(
+          _timeout,
+        );
+        final String raw = await utf8.decoder.bind(response).join();
+        if (response.statusCode != 200) {
+          throw ReportApiException(
+            "Annual comparison failed with ${response.statusCode}",
+            statusCode: response.statusCode,
+          );
+        }
+        final Object? decoded = jsonDecode(raw);
+        if (decoded is Map<String, dynamic>) {
+          return decoded;
+        }
+        throw const ReportApiException("Annual comparison is not JSON object.");
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    throw lastError ??
+        const ReportApiException("REPORT_API_BASE_URL is not configured.");
+  }
+
+  String _annualPath(String baseUrl) {
+    return _analyzeUri(
+      baseUrl,
+    ).path.replaceFirst("/v1/report/analyze", "/v1/annual/compare");
+  }
+
   /// 리포트에서 '혜선님'처럼 이름을 불러 줄 수 있도록 닉네임을 함께 보낸다.
   Future<Map<String, Object?>> _requestBody(
     ReportAnalyzePayload payload,
   ) async {
-    final Map<String, Object?> body = Map<String, Object?>.of(payload.toJson());
+    final Map<String, Object?> body = <String, Object?>{
+      ...payload.toJson(),
+      ...await buildReportRequestExtras(payload),
+    };
     try {
       final String nickname = (await loadNickname())?.trim() ?? "";
       if (nickname.isNotEmpty) {

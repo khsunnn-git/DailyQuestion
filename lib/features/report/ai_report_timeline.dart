@@ -69,7 +69,7 @@ List<AiReportTimelineOption> buildMonthlyAiReportTimelineOptions({
       label: "$month월",
       startDate: DateTime(year, month, 1),
       endDate: DateTime(year, month + 1, 0),
-      generatedAt: DateTime(year, month + 1, 0, 8),
+      generatedAt: DateTime(year, month + 1, 1, 8),
       enabled: month <= latestClosedMonth,
     );
   });
@@ -99,7 +99,7 @@ List<AiReportTimelineOption> buildQuarterlyAiReportTimelineOptions({
       label: "$quarter분기",
       startDate: DateTime(year, startMonth, 1),
       endDate: DateTime(year, endMonth + 1, 0),
-      generatedAt: DateTime(year, endMonth + 1, 0, 8),
+      generatedAt: DateTime(year, endMonth + 1, 1, 8),
       enabled: intersectsRecordedYear && endMonth <= latestClosedMonth,
     );
   });
@@ -114,7 +114,7 @@ AiReportTimelineOption buildYearlyAiReportTimelineOption({
     label: "$year년",
     startDate: DateTime(year, 1, 1),
     endDate: DateTime(year + 1, 1, 0),
-    generatedAt: DateTime(year, 12, 31, 8),
+    generatedAt: DateTime(year + 1, 1, 1, 8),
     enabled: isYearlyAiReportClosed(year: year, now: now),
   );
 }
@@ -124,7 +124,7 @@ int latestClosedAiReportMonthForYear({
   required DateTime now,
 }) {
   final DateTime normalizedNow = toKst(now);
-  if (year < normalizedNow.year) {
+  if (year < normalizedNow.year - 1) {
     return 12;
   }
   if (year > normalizedNow.year) {

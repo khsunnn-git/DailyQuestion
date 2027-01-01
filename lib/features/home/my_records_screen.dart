@@ -17,10 +17,12 @@ import "../report/ai_report_timeline.dart";
 import "../report/period_report_aggregation_service.dart";
 import "../report/report_api_client.dart";
 import "../report/report_aggregation_service.dart";
+import "../report/report_detail.dart";
 import "../report/report_models.dart";
 import "../report/report_source_signature.dart";
 import "record_journal_tab.dart";
 import "record_panel.dart";
+import "report_detail_view.dart";
 
 class MyRecordsScreen extends StatefulWidget {
   const MyRecordsScreen({super.key, this.showNavigationBar = true});
@@ -57,13 +59,26 @@ class _MyRecordsScreenState extends State<MyRecordsScreen> {
   /// 리포트는 처음 열 때부터 불러온다.
   bool _didOpenReport = false;
 
+  /// 고른 리포트의 설명과 한 문장. 위쪽 패널에 보여준다.
+  final ValueNotifier<_ReportPanelInfo> _reportPanelInfo =
+      ValueNotifier<_ReportPanelInfo>(const _ReportPanelInfo());
+
   @override
   void initState() {
     super.initState();
     final DateTime now = DateTime.now();
-    _selectedYear = now.year;
-    _selectedMonth = now.month;
     _maxMonth = DateTime(now.year, now.month);
+    // 이번 달 리포트가 아직 없으면 지난달부터 보여준다.
+    final bool hasReportThisMonth = buildWeeklyAiReportTimelineOptions(
+      year: now.year,
+      month: now.month,
+      now: nowInKst(),
+    ).any((AiReportTimelineOption option) => option.enabled);
+    final DateTime reportMonth = hasReportThisMonth
+        ? _maxMonth
+        : DateTime(now.year, now.month - 1);
+    _selectedYear = reportMonth.year;
+    _selectedMonth = reportMonth.month;
     TodayQuestionStore.instance.addListener(_handleRecordsChanged);
     UserProfileEvents.nicknameRevision.addListener(_handleNicknameChanged);
     _loadInstallMonth();
@@ -74,6 +89,7 @@ class _MyRecordsScreenState extends State<MyRecordsScreen> {
   void dispose() {
     TodayQuestionStore.instance.removeListener(_handleRecordsChanged);
     UserProfileEvents.nicknameRevision.removeListener(_handleNicknameChanged);
+    _reportPanelInfo.dispose();
     super.dispose();
   }
 
@@ -166,10 +182,22 @@ class _MyRecordsScreenState extends State<MyRecordsScreen> {
               children: <Widget>[
                 tabs,
                 const SizedBox(height: AppSpacing.s20),
-                RecordPanelHeadline(
-                  caption: "그동안 쓴 글을 모아 보여드려요",
-                  highlight: _nickname.isEmpty ? null : _nickname,
-                  headline: _nickname.isEmpty ? "나의\n기록 리포트" : "님의\n기록 리포트",
+                ValueListenableBuilder<_ReportPanelInfo>(
+                  valueListenable: _reportPanelInfo,
+                  builder: (BuildContext context, _ReportPanelInfo info, _) {
+                    final bool hasNickname = _nickname.isNotEmpty;
+                    final bool hasHeadline = info.headline.isNotEmpty;
+                    return RecordPanelHeadline(
+                      caption: info.caption,
+                      highlight: hasNickname ? _nickname : null,
+                      headline: switch ((hasNickname, hasHeadline)) {
+                        (true, true) => "님은\n${info.headline}",
+                        (true, false) => "님의\n기록 리포트",
+                        (false, true) => "나는\n${info.headline}",
+                        (false, false) => "나의\n기록 리포트",
+                      },
+                    );
+                  },
                 ),
               ],
             ),
@@ -204,6 +232,8 @@ class _MyRecordsScreenState extends State<MyRecordsScreen> {
                 _AiReportEntryCard(
                   selectedYear: _selectedYear,
                   selectedMonth: _selectedMonth,
+                  nickname: _nickname,
+                  panelInfo: _reportPanelInfo,
                 ),
               ],
             ),
@@ -401,6 +431,25 @@ class _MyRecordsScreenState extends State<MyRecordsScreen> {
   }
 }
 
+class _ReportPanelInfo {
+  const _ReportPanelInfo({
+    this.caption = "그동안 쓴 글을 모아 보여드려요",
+    this.headline = "",
+  });
+
+  final String caption;
+  final String headline;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _ReportPanelInfo &&
+      other.caption == caption &&
+      other.headline == headline;
+
+  @override
+  int get hashCode => Object.hash(caption, headline);
+}
+
 enum _AiReportPeriod { weekly, monthly, quarterly, yearly }
 
 enum _AiSecondaryChipState { selected, defaultState, disabled }
@@ -421,10 +470,14 @@ class _AiReportEntryCard extends StatefulWidget {
   const _AiReportEntryCard({
     required this.selectedYear,
     required this.selectedMonth,
+    required this.nickname,
+    required this.panelInfo,
   });
 
   final int selectedYear;
   final int selectedMonth;
+  final String nickname;
+  final ValueNotifier<_ReportPanelInfo> panelInfo;
 
   @override
   State<_AiReportEntryCard> createState() => _AiReportEntryCardState();
@@ -818,6 +871,9 @@ class _AiReportEntryCardState extends State<_AiReportEntryCard>
     );
   }
 
+  /// 예전 형식에서 새 형식으로 바꿔 본 리포트. 앱을 켠 동안 한 번만 시도한다.
+  static final Set<String> _upgradedReportKeys = <String>{};
+
   Future<void> _ensureSelectedReportLoaded({bool forceRefresh = false}) async {
     final _AiReportTarget? target = _selectedTarget();
     if (target == null || !target.enabled) {
@@ -839,9 +895,16 @@ class _AiReportEntryCardState extends State<_AiReportEntryCard>
       return;
     }
 
+    if (_recordCountFor(target) == 0) {
+      return;
+    }
+
     // 답변이 그대로면 저장해 둔 리포트를 보여주고, 달라졌을 때만 다시 만든다.
+    // 예전 형식의 리포트는 열어 봤을 때 새 형식으로 한 번 바꾼다.
     final String sourceSignature = _sourceSignatureFor(target);
     if (cachedEntry != null &&
+        (cachedEntry.report.detail != null ||
+            !_upgradedReportKeys.add(target.cacheKey)) &&
         !_shouldRefreshStaleAiReport(cachedEntry.report) &&
         cachedEntry.effectiveSourceSignature == sourceSignature) {
       setState(() {
@@ -972,7 +1035,7 @@ class _AiReportEntryCardState extends State<_AiReportEntryCard>
       setState(() {
         _reportStates[target.cacheKey] =
             const _AiGeneratedReportLoadState.error(
-              "실제 AI 분석 리포트가 아직 준비되지 않았어요. 생성 시점 이후 다시 확인해주세요.",
+              "리포트를 불러오지 못했어요.\n잠시 후 다시 불러와주세요.",
             );
       });
     }
@@ -1005,29 +1068,29 @@ class _AiReportEntryCardState extends State<_AiReportEntryCard>
     switch (_selected) {
       case _AiReportPeriod.weekly:
         if (option == null) {
-          return "주간 리포트는 매주 일요일 08:00에 반영돼요";
+          return "주간 리포트는 매주 월요일 오전 8시에 만들어요";
         }
-        return "${_weeklyRangeLabel(option.startDate, option.endDate)} 기록은 "
-            "${_nextGenerationLabel(option.generatedAt)}에 반영돼요";
+        return "${_weeklyRangeLabel(option.startDate, option.endDate)} 글로 "
+            "${_nextGenerationLabel(option.generatedAt)}에 만들어요";
       case _AiReportPeriod.monthly:
-        return "매월 기록은 매달 말일 08:00에 반영돼요";
+        return "월간 리포트는 다음 달 1일 오전 8시에 만들어요";
       case _AiReportPeriod.quarterly:
-        return "매 분기 기록은 분기 말일 8:00에 생성됩니다.";
+        return "분기 리포트는 1·4·7·10월 1일 오전 8시에 만들어요";
       case _AiReportPeriod.yearly:
-        return "기록은 매년 말일 8:00에 자동생성 됩니다.";
+        return "연간 리포트는 다음 해 1월 1일 오전 8시에 만들어요";
     }
   }
 
   String _unavailablePeriodMessage(_AiReportPeriod period) {
     switch (period) {
       case _AiReportPeriod.weekly:
-        return "주간 리포트는 해당 월에 생성된 주차부터 순서대로 확인할 수 있어요.";
+        return "이번 주 글이 모이면 알려드릴게요.";
       case _AiReportPeriod.monthly:
-        return "월간 리포트는 기록이 쌓인 달의 말일 08:00 이후에 확인할 수 있어요.";
+        return "월간 리포트는 그 달이 끝난 다음 날 오전 8시부터 볼 수 있어요.";
       case _AiReportPeriod.quarterly:
-        return "분기 리포트는 3·6·9·12월 말일 08:00 이후에 확인할 수 있어요.";
+        return "분기 리포트는 1·4·7·10월 1일 오전 8시부터 볼 수 있어요.";
       case _AiReportPeriod.yearly:
-        return "연간 리포트는 12월 말일 08:00 이후에 확인할 수 있어요.";
+        return "연간 리포트는 다음 해 1월 1일 오전 8시부터 볼 수 있어요.";
     }
   }
 
@@ -1104,6 +1167,15 @@ class _AiReportEntryCardState extends State<_AiReportEntryCard>
       return _AiDataAlert(message: _unavailablePeriodMessage(_selected));
     }
 
+    if (_recordCountFor(target) == 0) {
+      return _AiDataAlert(
+        message: switch (target.period) {
+          _AiReportPeriod.weekly => "이 주에는 쓴 글이 없어요.\n글이 모이면 알려드릴게요.",
+          _ => "이 기간에는 쓴 글이 없어요.\n글이 모이면 알려드릴게요.",
+        },
+      );
+    }
+
     final _AiGeneratedReportLoadState state =
         _reportStates[target.cacheKey] ??
         const _AiGeneratedReportLoadState.idle();
@@ -1119,12 +1191,28 @@ class _AiReportEntryCardState extends State<_AiReportEntryCard>
 
     if (state.status == _AiGeneratedReportLoadStatus.error ||
         state.report == null) {
-      return _AiDataAlert(
-        message: state.errorMessage ?? "AI 리포트를 아직 준비하지 못했어요.",
+      return Column(
+        children: <Widget>[
+          _AiDataAlert(message: state.errorMessage ?? "리포트를 아직 준비하지 못했어요."),
+          _buildRetryButton(),
+        ],
       );
     }
 
     final WeeklyAiReport report = state.report!;
+    final ReportDetail? detail = report.detail;
+    final ReportAnalyzePayload? payload = state.payload;
+    if (detail != null && payload != null) {
+      return ReportDetailView(
+        detail: detail,
+        payload: payload,
+        period: target.period.name,
+        startDate: target.startDate,
+        endDate: target.endDate,
+        reportLabel: "${_periodLabel(target)} 리포트",
+        nickname: widget.nickname,
+      );
+    }
     final bool compactWeekly =
         target.period == _AiReportPeriod.weekly && state.isCompact;
 
@@ -1136,6 +1224,8 @@ class _AiReportEntryCardState extends State<_AiReportEntryCard>
             const SizedBox(height: AppSpacing.s24),
             _buildActionCard(report),
           ],
+          const SizedBox(height: AppSpacing.s24),
+          _buildRetryButton(),
         ],
       );
     }
@@ -1147,12 +1237,79 @@ class _AiReportEntryCardState extends State<_AiReportEntryCard>
         _buildInsightCard(report),
         const SizedBox(height: AppSpacing.s24),
         _buildActionCard(report),
+        const SizedBox(height: AppSpacing.s24),
+        _buildRetryButton(),
       ],
     );
   }
 
+  Widget _buildRetryButton() {
+    return Center(
+      child: TextButton.icon(
+        onPressed: () =>
+            unawaited(_ensureSelectedReportLoaded(forceRefresh: true)),
+        icon: const Icon(Icons.refresh, size: 18),
+        label: const Text("다시 불러오기"),
+      ),
+    );
+  }
+
+  int _recordCountFor(_AiReportTarget target) {
+    return TodayQuestionStore.instance.value
+        .map(myRecordsDisplayDate)
+        .where(
+          (DateTime date) =>
+              !date.isBefore(target.startDate) && !date.isAfter(target.endDate),
+        )
+        .toSet()
+        .length;
+  }
+
+  /// "12월 4주", "12월", "4분기", "2026년"
+  String _periodLabel(_AiReportTarget target) {
+    return switch (target.period) {
+      _AiReportPeriod.weekly =>
+        "${widget.selectedMonth}월 "
+            "${_weeklyOptions().indexWhere((AiReportTimelineOption option) => option.id == target.cacheKey) + 1}주",
+      _AiReportPeriod.monthly => "${target.startDate.month}월",
+      _AiReportPeriod.quarterly =>
+        "${_quarterFromMonth(target.startDate.month)}분기",
+      _AiReportPeriod.yearly => "${target.startDate.year}년",
+    };
+  }
+
+  /// 고른 리포트에 맞춰 위쪽 패널의 설명과 한 문장을 바꾼다.
+  void _syncPanelInfo() {
+    final _AiReportTarget? target = _selectedTarget();
+    _ReportPanelInfo info = const _ReportPanelInfo();
+    if (target != null && target.enabled) {
+      final int count = _recordCountFor(target);
+      final String caption = switch (target.period) {
+        _AiReportPeriod.weekly => "${_periodLabel(target)}, $count번 썼어요",
+        _AiReportPeriod.monthly => "${_periodLabel(target)}, $count일 썼어요",
+        _AiReportPeriod.quarterly =>
+          "${target.startDate.month}월부터 ${target.endDate.month}월까지, "
+              "$count번 썼어요",
+        _AiReportPeriod.yearly => "${target.startDate.year}년 한 해를 돌아봤어요",
+      };
+      if (count > 0) {
+        info = _ReportPanelInfo(
+          caption: caption,
+          headline:
+              _reportStates[target.cacheKey]?.report?.detail?.headline ?? "",
+        );
+      }
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        widget.panelInfo.value = info;
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
+    _syncPanelInfo();
     final AiReportTimelineOption? selectedOption = _selectedTimelineOption();
     final bool hasEnabledOption = switch (_selected) {
       _AiReportPeriod.weekly => _weeklyOptions().any(

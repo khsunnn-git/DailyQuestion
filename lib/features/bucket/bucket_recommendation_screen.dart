@@ -18,6 +18,111 @@ class BucketRecommendationItem {
   String get key => "$category::$title";
 }
 
+/// 추천 버킷리스트의 갈래와 항목. 추천 화면과 리포트의 추천이 함께 쓴다.
+const List<String> bucketRecommendationCategories = <String>[
+  "여행",
+  "운동",
+  "자기계발",
+  "취미",
+  "저축",
+];
+const Map<String, List<String>> bucketRecommendations = <String, List<String>>{
+  "여행": <String>[
+    "혼자 떠나는 1박 2일 여행 해보기 🐣",
+    "한 달 동안 낯선 도시에서 살아보기 🏙️",
+    "여행지에서 로컬 음식 3가지 이상 먹어보기 🥘",
+    "여행 다녀온 뒤 포토북 만들기 📸",
+    "부모님과 함께 추억 여행 가기 🧑‍🧑‍🧒‍🧒",
+    "혼자 해외여행 도전해보기 🗺️",
+    "새벽 비행기 타고 즉흥 여행 떠나기 🛫",
+  ],
+  "운동": <String>[
+    "한 달 동안 주 3회 이상 운동 꾸준히 하기 ✅",
+    "마라톤 5km 완주해보기 🏃‍♀️🏃‍♂️",
+    "아침 운동 습관 들여보기 💪",
+    "등산해서 정상 올라가기 ⛰️",
+    "수영 배우기 🤿",
+    "배드민턴, 테니스 같은 새로운 운동 해보기 🎾",
+    "필라테스나 요가 한 달 체험해보기 🧘‍♀️",
+  ],
+  "자기계발": <String>[
+    "한 달에 책 1권 이상 읽기 📚",
+    "매일 10분이라도 영어 공부하기 📖",
+    "배우고 싶었던 자격증이나 강의 도전하기 📑",
+    "아침 30분 일찍 일어나기 ☀️",
+    "한 달 동안 SNS 사용 시간 줄여보기 📱",
+    "혼자 영화나 전시 보러 가보기 🎞️",
+    "새로운 언어 한 가지 배워보기 🧐",
+  ],
+  "취미": <String>[
+    "그림이나 캘리그래피 배워보기 🎨",
+    "악기 한 곡 완주해보기 🎹",
+    "한 달 동안 사진 기록 남기기 📷",
+    "도자기나 공예 원데이 클래스 가보기 🧶",
+    "좋아하는 장르 영화 10편 보기 🎬",
+    "나만의 플레이리스트 만들기 🎧",
+    "주말마다 새로운 카페 탐방하기 ☕",
+  ],
+  "저축": <String>[
+    "사고 싶었던 물건 대신 저축해보기 💰",
+    "여행 자금 따로 모아보기 💵",
+    "한 달 소비 내역 기록하기 📝",
+    "적금 하나 새로 시작하기 🧧",
+    "월급이나 용돈의 10% 이상 저축하기",
+    "가계부 꾸준히 써보기",
+    "1년 뒤를 위한 버킷리스트 통장 만들기",
+  ],
+};
+const List<Color> _accentColors = <Color>[
+  AppAccentColors.mint,
+  AppAccentColors.sky,
+  AppAccentColors.coral,
+  AppAccentColors.lemon,
+  AppAccentColors.lavender,
+  AppAccentColors.peach,
+  AppAccentColors.oliveMist,
+  AppAccentColors.cyanBreeze,
+  AppAccentColors.rosePetal,
+  AppAccentColors.plumMilk,
+  AppAccentColors.periwinkle,
+  AppAccentColors.softMocha,
+];
+
+Color _categoryColor(String category) {
+  int hash = 0;
+  for (final int codeUnit in category.codeUnits) {
+    hash = (hash * 31 + codeUnit) & 0x7fffffff;
+  }
+  return _accentColors[hash % _accentColors.length];
+}
+
+List<BucketRecommendationItem> bucketRecommendationItemsFor(String category) {
+  final Color color = _categoryColor(category);
+  return (bucketRecommendations[category] ?? const <String>[])
+      .map(
+        (String title) => BucketRecommendationItem(
+          title: title,
+          category: category,
+          color: color,
+        ),
+      )
+      .toList(growable: false);
+}
+
+/// 제목이 같은 추천 항목. 추천 목록에 없으면 null.
+BucketRecommendationItem? bucketRecommendationByTitle(String title) {
+  for (final String category in bucketRecommendationCategories) {
+    for (final BucketRecommendationItem item in bucketRecommendationItemsFor(
+      category,
+    )) {
+      if (item.title == title) {
+        return item;
+      }
+    }
+  }
+  return null;
+}
+
 class BucketRecommendationScreen extends StatefulWidget {
   const BucketRecommendationScreen({
     super.key,
@@ -34,76 +139,6 @@ class BucketRecommendationScreen extends StatefulWidget {
 
 class _BucketRecommendationScreenState
     extends State<BucketRecommendationScreen> {
-  static const List<String> _categories = <String>[
-    "여행",
-    "운동",
-    "자기계발",
-    "취미",
-    "저축",
-  ];
-  static const Map<String, List<String>> _recommendations =
-      <String, List<String>>{
-        "여행": <String>[
-          "혼자 떠나는 1박 2일 여행 해보기 🐣",
-          "한 달 동안 낯선 도시에서 살아보기 🏙️",
-          "여행지에서 로컬 음식 3가지 이상 먹어보기 🥘",
-          "여행 다녀온 뒤 포토북 만들기 📸",
-          "부모님과 함께 추억 여행 가기 🧑‍🧑‍🧒‍🧒",
-          "혼자 해외여행 도전해보기 🗺️",
-          "새벽 비행기 타고 즉흥 여행 떠나기 🛫",
-        ],
-        "운동": <String>[
-          "한 달 동안 주 3회 이상 운동 꾸준히 하기 ✅",
-          "마라톤 5km 완주해보기 🏃‍♀️🏃‍♂️",
-          "아침 운동 습관 들여보기 💪",
-          "등산해서 정상 올라가기 ⛰️",
-          "수영 배우기 🤿",
-          "배드민턴, 테니스 같은 새로운 운동 해보기 🎾",
-          "필라테스나 요가 한 달 체험해보기 🧘‍♀️",
-        ],
-        "자기계발": <String>[
-          "한 달에 책 1권 이상 읽기 📚",
-          "매일 10분이라도 영어 공부하기 📖",
-          "배우고 싶었던 자격증이나 강의 도전하기 📑",
-          "아침 30분 일찍 일어나기 ☀️",
-          "한 달 동안 SNS 사용 시간 줄여보기 📱",
-          "혼자 영화나 전시 보러 가보기 🎞️",
-          "새로운 언어 한 가지 배워보기 🧐",
-        ],
-        "취미": <String>[
-          "그림이나 캘리그래피 배워보기 🎨",
-          "악기 한 곡 완주해보기 🎹",
-          "한 달 동안 사진 기록 남기기 📷",
-          "도자기나 공예 원데이 클래스 가보기 🧶",
-          "좋아하는 장르 영화 10편 보기 🎬",
-          "나만의 플레이리스트 만들기 🎧",
-          "주말마다 새로운 카페 탐방하기 ☕",
-        ],
-        "저축": <String>[
-          "사고 싶었던 물건 대신 저축해보기 💰",
-          "여행 자금 따로 모아보기 💵",
-          "한 달 소비 내역 기록하기 📝",
-          "적금 하나 새로 시작하기 🧧",
-          "월급이나 용돈의 10% 이상 저축하기",
-          "가계부 꾸준히 써보기",
-          "1년 뒤를 위한 버킷리스트 통장 만들기",
-        ],
-      };
-  static const List<Color> _accentColors = <Color>[
-    AppAccentColors.mint,
-    AppAccentColors.sky,
-    AppAccentColors.coral,
-    AppAccentColors.lemon,
-    AppAccentColors.lavender,
-    AppAccentColors.peach,
-    AppAccentColors.oliveMist,
-    AppAccentColors.cyanBreeze,
-    AppAccentColors.rosePetal,
-    AppAccentColors.plumMilk,
-    AppAccentColors.periwinkle,
-    AppAccentColors.softMocha,
-  ];
-
   int _selectedCategoryIndex = 0;
   late final PageController _pageController;
   late final ScrollController _categoryScrollController;
@@ -127,27 +162,6 @@ class _BucketRecommendationScreenState
     _categoryScrollController.dispose();
     _pageController.dispose();
     super.dispose();
-  }
-
-  Color _categoryColor(String category) {
-    int hash = 0;
-    for (final int codeUnit in category.codeUnits) {
-      hash = (hash * 31 + codeUnit) & 0x7fffffff;
-    }
-    return _accentColors[hash % _accentColors.length];
-  }
-
-  List<BucketRecommendationItem> _itemsFor(String category) {
-    final Color color = _categoryColor(category);
-    return (_recommendations[category] ?? const <String>[])
-        .map(
-          (String title) => BucketRecommendationItem(
-            title: title,
-            category: category,
-            color: color,
-          ),
-        )
-        .toList(growable: false);
   }
 
   void _showToast(String message) {
@@ -270,22 +284,26 @@ class _BucketRecommendationScreenState
                   controller: _categoryScrollController,
                   scrollDirection: Axis.horizontal,
                   child: Row(
-                    children: _categories.asMap().entries.map((
-                      MapEntry<int, String> entry,
-                    ) {
-                      return Padding(
-                        padding: EdgeInsets.only(
-                          right: entry.key == _categories.length - 1
-                              ? 0
-                              : AppSpacing.s8,
-                        ),
-                        child: _RecommendationCategoryChip(
-                          label: entry.value,
-                          selected: entry.key == _selectedCategoryIndex,
-                          onTap: () => _selectCategory(entry.key),
-                        ),
-                      );
-                    }).toList(),
+                    children: bucketRecommendationCategories
+                        .asMap()
+                        .entries
+                        .map((MapEntry<int, String> entry) {
+                          return Padding(
+                            padding: EdgeInsets.only(
+                              right:
+                                  entry.key ==
+                                      bucketRecommendationCategories.length - 1
+                                  ? 0
+                                  : AppSpacing.s8,
+                            ),
+                            child: _RecommendationCategoryChip(
+                              label: entry.value,
+                              selected: entry.key == _selectedCategoryIndex,
+                              onTap: () => _selectCategory(entry.key),
+                            ),
+                          );
+                        })
+                        .toList(),
                   ),
                 ),
               ),
@@ -293,7 +311,7 @@ class _BucketRecommendationScreenState
               Expanded(
                 child: PageView.builder(
                   controller: _pageController,
-                  itemCount: _categories.length,
+                  itemCount: bucketRecommendationCategories.length,
                   onPageChanged: (int index) {
                     setState(() {
                       _selectedCategoryIndex = index;
@@ -301,9 +319,10 @@ class _BucketRecommendationScreenState
                     _scrollSelectedCategoryIntoView(index);
                   },
                   itemBuilder: (BuildContext context, int categoryIndex) {
-                    final List<BucketRecommendationItem> items = _itemsFor(
-                      _categories[categoryIndex],
-                    );
+                    final List<BucketRecommendationItem> items =
+                        bucketRecommendationItemsFor(
+                          bucketRecommendationCategories[categoryIndex],
+                        );
                     return ListView.separated(
                       key: PageStorageKey<String>(
                         "bucket-recommendation-$categoryIndex",

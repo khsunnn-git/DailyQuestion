@@ -1,11 +1,4 @@
-import "dart:io";
-import "dart:typed_data";
-import "dart:ui" as ui;
-
 import "package:flutter/material.dart";
-import "package:flutter/rendering.dart";
-import "package:path_provider/path_provider.dart";
-import "package:share_plus/share_plus.dart";
 
 import "../../design_system/design_system.dart";
 import "../../design_system/tokens/app_panel_colors.dart";
@@ -14,11 +7,14 @@ import "../moderation/public_record_moderation.dart";
 import "../question/quarterly_questions.dart";
 import "../question/question_history.dart";
 import "../question/today_question_store.dart";
+import "../report/annual_comparison_service.dart";
 import "checkin_stickers.dart";
 import "daily_checkin_store.dart";
 import "my_records_visibility.dart";
 import "record_journal_model.dart";
 import "record_panel.dart";
+import "report_cards.dart";
+import "share_image.dart";
 
 /// 한 해에 쓴 글 하나.
 class AnnualRecordEntry {
@@ -87,12 +83,38 @@ class _AnnualRecordScreenState extends State<AnnualRecordScreen> {
   final GlobalKey _captureKey = GlobalKey();
   Map<String, int> _moodByDateKey = const <String, int>{};
   bool _isSaving = false;
+  AnnualComparison? _comparison;
 
   @override
   void initState() {
     super.initState();
     _loadMoods();
   }
+
+  Future<void> _loadComparison() async {
+    final AnnualComparison? comparison = await AnnualComparisonService().load(
+      question: normalizedQuestionText(widget.question),
+      entries: widget.entries
+          .map((AnnualRecordEntry entry) {
+            final int? mood = _moodOf(entry);
+            return (
+              year: entry.year,
+              answer: entry.answer,
+              moodScore: mood == null ? null : 5 - mood,
+            );
+          })
+          .toList(growable: false),
+    );
+    if (!mounted || comparison == null) {
+      return;
+    }
+    setState(() {
+      _comparison = comparison;
+    });
+  }
+
+  String? _wordOf(AnnualRecordEntry entry) =>
+      _comparison?.wordByYear[entry.year];
 
   Future<void> _loadMoods() async {
     final Map<String, int> moods = await DailyCheckinStore.instance
@@ -103,6 +125,7 @@ class _AnnualRecordScreenState extends State<AnnualRecordScreen> {
     setState(() {
       _moodByDateKey = moods;
     });
+    await _loadComparison();
   }
 
   int? _moodOf(AnnualRecordEntry entry) =>
@@ -115,6 +138,10 @@ class _AnnualRecordScreenState extends State<AnnualRecordScreen> {
   }
 
   String get _headline {
+    final String headline = _comparison?.headline ?? "";
+    if (headline.isNotEmpty) {
+      return headline;
+    }
     const List<String> counts = <String>["한", "두", "세", "네", "다섯", "여섯"];
     final int length = widget.entries.length;
     final String count = length <= counts.length
@@ -127,45 +154,22 @@ class _AnnualRecordScreenState extends State<AnnualRecordScreen> {
     if (_isSaving) {
       return;
     }
-    final RenderObject? boundary = _captureKey.currentContext
-        ?.findRenderObject();
-    final RenderObject? button = buttonContext.findRenderObject();
-    if (boundary is! RenderRepaintBoundary) {
-      return;
-    }
     setState(() {
       _isSaving = true;
     });
-    try {
-      final ui.Image image = await boundary.toImage(pixelRatio: 2);
-      final ByteData? data = await image.toByteData(
-        format: ui.ImageByteFormat.png,
-      );
-      image.dispose();
-      if (data == null) {
-        throw StateError("empty image");
-      }
-      final Directory directory = await getTemporaryDirectory();
-      final File file = File("${directory.path}/daily_question_annual.png");
-      await file.writeAsBytes(data.buffer.asUint8List(), flush: true);
-      await Share.shareXFiles(
-        <XFile>[XFile(file.path, mimeType: "image/png")],
-        sharePositionOrigin: button is RenderBox
-            ? button.localToGlobal(Offset.zero) & button.size
-            : null,
-      );
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text("이미지를 만들지 못했어요. 잠시 후 다시 시도해주세요.")),
-        );
-      }
-    } finally {
-      if (mounted) {
-        setState(() {
-          _isSaving = false;
-        });
-      }
+    final bool saved = await shareBoundaryAsImage(
+      boundaryKey: _captureKey,
+      buttonContext: buttonContext,
+      fileName: "daily_question_annual.png",
+    );
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _isSaving = false;
+    });
+    if (!saved) {
+      showImageSaveError(context);
     }
   }
 
@@ -178,8 +182,7 @@ class _AnnualRecordScreenState extends State<AnnualRecordScreen> {
           ? const SizedBox.shrink()
           : SingleChildScrollView(
               padding: EdgeInsets.only(
-                bottom:
-                    MediaQuery.paddingOf(context).bottom + AppSpacing.s40,
+                bottom: MediaQuery.paddingOf(context).bottom + AppSpacing.s40,
               ),
               child: Column(
                 children: <Widget>[
@@ -250,7 +253,7 @@ class _AnnualRecordScreenState extends State<AnnualRecordScreen> {
           ),
         ),
         const SizedBox(height: AppSpacing.s12),
-        if (entries.length <= 2)
+        if (entries.length <= 2) ...<Widget>[
           for (int i = 0; i < entries.length; i++) ...<Widget>[
             if (i > 0)
               const Padding(
@@ -266,11 +269,21 @@ class _AnnualRecordScreenState extends State<AnnualRecordScreen> {
               moodIndex: _moodOf(entries[i]),
               latestYear: DateTime.now().year,
               question: normalizedQuestionText(widget.question),
+              highlightedWord: _wordOf(entries[i]),
             ),
-          ]
-        else ...<Widget>[
-          if (entries.any((AnnualRecordEntry e) => _moodOf(e) != null))
-            _MoodOverview(entries: entries, moodOf: _moodOf),
+          ],
+          ..._buildComparison(),
+        ] else ...<Widget>[
+          if (entries.any(
+            (AnnualRecordEntry e) => _moodOf(e) != null || _wordOf(e) != null,
+          ))
+            _MoodOverview(
+              entries: entries,
+              moodOf: _moodOf,
+              wordOf: _wordOf,
+              summary: _comparison?.summary ?? "",
+            ),
+          if (_comparison?.isHeavy ?? false) ..._buildComparison(),
           const SizedBox(height: AppSpacing.s32),
           Text(
             "그때의 나, 지금의 나",
@@ -284,8 +297,112 @@ class _AnnualRecordScreenState extends State<AnnualRecordScreen> {
             _TimelineRow(
               entry: entries[i],
               isLast: i == entries.length - 1,
+              highlightedWord: _wordOf(entries[i]),
             ),
         ],
+      ],
+    );
+  }
+
+  /// 달라진 점과 그대로인 점. 마음이 무거운 해에는 비교하지 않고 말을 건넨다.
+  List<Widget> _buildComparison() {
+    final AnnualComparison? comparison = _comparison;
+    if (comparison == null) {
+      return const <Widget>[];
+    }
+    final List<(String emoji, String label, String text)> rows =
+        <(String, String, String)>[
+          if (comparison.isHeavy) ...<(String, String, String)>[
+            ("🌧️", "올해의 나에게", comparison.toNow),
+            ("💌", "지난날의 내가 남긴 말", comparison.fromPast),
+          ] else ...<(String, String, String)>[
+            ("🌱", "달라진 점", comparison.changed),
+            ("🌳", "그대로인 점", comparison.same),
+          ],
+        ].where(((String, String, String) row) => row.$3.isNotEmpty).toList();
+    if (rows.isEmpty) {
+      return const <Widget>[];
+    }
+    final AnnualRecordEntry latest = widget.entries.last;
+    return <Widget>[
+      const SizedBox(height: AppSpacing.s32),
+      ReportSectionTitle(
+        title: comparison.isHeavy ? "글을 읽고 드리는 말" : "두 글을 나란히 읽어봤어요",
+      ),
+      const SizedBox(height: AppSpacing.s12),
+      ReportCard(
+        child: Column(
+          children: <Widget>[
+            for (int i = 0; i < rows.length; i++) ...<Widget>[
+              if (i > 0) const SizedBox(height: AppSpacing.s16),
+              _ComparisonRow(
+                emoji: rows[i].$1,
+                label: rows[i].$2,
+                text: rows[i].$3,
+              ),
+            ],
+            if (comparison.manualTitle.isNotEmpty && !_isSaving) ...<Widget>[
+              const SizedBox(height: AppSpacing.s16),
+              ManualFeedbackButtons(
+                id: "annual|${journalDateKey(latest.date)}",
+                topic: comparison.manualTopic,
+                title: comparison.manualTitle,
+                dateKey: journalDateKey(latest.date),
+                reportLabel: "${latest.year}년 연간 기록",
+              ),
+            ],
+          ],
+        ),
+      ),
+    ];
+  }
+}
+
+class _ComparisonRow extends StatelessWidget {
+  const _ComparisonRow({
+    required this.emoji,
+    required this.label,
+    required this.text,
+  });
+
+  final String emoji;
+  final String label;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final BrandScale brand = context.appBrandScale;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Container(
+          width: 40,
+          height: 40,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(color: brand.panel, shape: BoxShape.circle),
+          child: AppEmojiText(emoji, style: const TextStyle(fontSize: 18)),
+        ),
+        const SizedBox(width: AppSpacing.s12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Text(
+                label,
+                style: AppTypography.bodySmallSemiBold.copyWith(
+                  color: brand.c600,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.s2),
+              Text(
+                text,
+                style: AppTypography.bodyMediumMedium.copyWith(
+                  color: AppNeutralColors.grey900,
+                ),
+              ),
+            ],
+          ),
+        ),
       ],
     );
   }
@@ -297,12 +414,14 @@ class _YearCard extends StatelessWidget {
     required this.moodIndex,
     required this.latestYear,
     required this.question,
+    this.highlightedWord,
   });
 
   final AnnualRecordEntry entry;
   final int? moodIndex;
   final int latestYear;
   final String question;
+  final String? highlightedWord;
 
   String get _title => switch (latestYear - entry.year) {
     <= 0 => "올해의 나",
@@ -365,7 +484,7 @@ class _YearCard extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 10),
-          _AnswerText(text: entry.answer),
+          _AnswerText(text: entry.answer, highlightedWord: highlightedWord),
         ],
       ),
     );
@@ -373,10 +492,17 @@ class _YearCard extends StatelessWidget {
 }
 
 class _MoodOverview extends StatelessWidget {
-  const _MoodOverview({required this.entries, required this.moodOf});
+  const _MoodOverview({
+    required this.entries,
+    required this.moodOf,
+    required this.wordOf,
+    required this.summary,
+  });
 
   final List<AnnualRecordEntry> entries;
   final int? Function(AnnualRecordEntry entry) moodOf;
+  final String? Function(AnnualRecordEntry entry) wordOf;
+  final String summary;
 
   @override
   Widget build(BuildContext context) {
@@ -388,55 +514,91 @@ class _MoodOverview extends StatelessWidget {
         borderRadius: AppRadius.br16,
         boxShadow: appSoftCardShadow,
       ),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.s16),
-        child: Row(
-          children: <Widget>[
-            for (final AnnualRecordEntry entry in entries)
-              SizedBox(
-                width: 80,
-                child: Column(
-                  children: <Widget>[
-                    SizedBox(
-                      height: 40,
-                      child: Center(
-                        child: moodOf(entry) == null
-                            ? Container(
-                                width: 32,
-                                height: 32,
-                                decoration: const BoxDecoration(
-                                  color: Color(0xFFE6E8EA),
-                                  shape: BoxShape.circle,
-                                ),
-                              )
-                            : MoodSticker(moodIndex: moodOf(entry)!, size: 40),
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.s6),
-                    Text(
-                      "${entry.year}",
-                      style: AppTypography.bodySmallSemiBold.copyWith(
-                        color: entry == entries.last
-                            ? brand.c600
-                            : AppNeutralColors.grey600,
-                      ),
-                    ),
-                  ],
+      child: Column(
+        children: <Widget>[
+          _buildYears(brand),
+          if (summary.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+              child: Text(
+                summary,
+                textAlign: TextAlign.center,
+                style: AppTypography.heading2XSmall.copyWith(
+                  color: AppNeutralColors.grey900,
+                  height: 1.5,
                 ),
               ),
-          ],
-        ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildYears(BrandScale brand) {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.s16),
+      child: Row(
+        children: <Widget>[
+          for (final AnnualRecordEntry entry in entries)
+            SizedBox(
+              width: 80,
+              child: Column(
+                children: <Widget>[
+                  SizedBox(
+                    height: 40,
+                    child: Center(
+                      child: moodOf(entry) == null
+                          ? Container(
+                              width: 32,
+                              height: 32,
+                              decoration: const BoxDecoration(
+                                color: Color(0xFFE6E8EA),
+                                shape: BoxShape.circle,
+                              ),
+                            )
+                          : MoodSticker(moodIndex: moodOf(entry)!, size: 40),
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.s6),
+                  if (wordOf(entry) != null)
+                    Text(
+                      wordOf(entry)!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.heading2XSmall.copyWith(
+                        color: entry == entries.last
+                            ? brand.c600
+                            : AppNeutralColors.grey900,
+                      ),
+                    ),
+                  Text(
+                    "${entry.year}",
+                    style: AppTypography.bodySmallSemiBold.copyWith(
+                      color: entry == entries.last
+                          ? brand.c600
+                          : AppNeutralColors.grey600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
       ),
     );
   }
 }
 
 class _TimelineRow extends StatefulWidget {
-  const _TimelineRow({required this.entry, required this.isLast});
+  const _TimelineRow({
+    required this.entry,
+    required this.isLast,
+    this.highlightedWord,
+  });
 
   final AnnualRecordEntry entry;
   final bool isLast;
+  final String? highlightedWord;
 
   @override
   State<_TimelineRow> createState() => _TimelineRowState();
@@ -499,6 +661,7 @@ class _TimelineRowState extends State<_TimelineRow> {
                 _AnswerText(
                   text: widget.entry.answer,
                   maxLines: _expanded ? null : 4,
+                  highlightedWord: widget.highlightedWord,
                 ),
               ],
             ),
@@ -511,10 +674,13 @@ class _TimelineRowState extends State<_TimelineRow> {
 
 /// 힘든 마음을 적은 글은 안내를 먼저 보여주고, 볼지 직접 고르게 한다.
 class _AnswerText extends StatefulWidget {
-  const _AnswerText({required this.text, this.maxLines});
+  const _AnswerText({required this.text, this.maxLines, this.highlightedWord});
 
   final String text;
   final int? maxLines;
+
+  /// 테마 색으로 강조할 낱말. 글에 있을 때만 쓴다.
+  final String? highlightedWord;
 
   @override
   State<_AnswerText> createState() => _AnswerTextState();
@@ -533,8 +699,26 @@ class _AnswerTextState extends State<_AnswerText> {
         }),
       );
     }
-    return Text(
-      widget.text,
+    final String word = widget.highlightedWord ?? "";
+    final int start = word.isEmpty ? -1 : widget.text.indexOf(word);
+    return Text.rich(
+      TextSpan(
+        children: <InlineSpan>[
+          if (start < 0)
+            TextSpan(text: widget.text)
+          else ...<InlineSpan>[
+            TextSpan(text: widget.text.substring(0, start)),
+            TextSpan(
+              text: word,
+              style: TextStyle(
+                color: context.appBrandScale.c600,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            TextSpan(text: widget.text.substring(start + word.length)),
+          ],
+        ],
+      ),
       maxLines: widget.maxLines,
       overflow: widget.maxLines == null ? null : TextOverflow.ellipsis,
       style: AppTypography.bodyMediumMedium.copyWith(
@@ -545,5 +729,4 @@ class _AnswerTextState extends State<_AnswerText> {
   }
 }
 
-String _fullDate(DateTime date) =>
-    "${date.year}년 ${date.month}월 ${date.day}일";
+String _fullDate(DateTime date) => "${date.year}년 ${date.month}월 ${date.day}일";

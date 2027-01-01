@@ -7,6 +7,7 @@ const logger = require("firebase-functions/logger");
 const admin = require("firebase-admin");
 // 지금은 쓰지 않는 예전 질문의 태그. 예전 답도 리포트에서 분류하려고 남겨 둔다.
 const pastQuestionTags = require("./past_question_tags.json");
+const reportV2 = require("./report_v2");
 
 setGlobalOptions({maxInstances: 10});
 admin.initializeApp();
@@ -1361,6 +1362,102 @@ async function createOpenAIReport(payload) {
   };
 }
 
+async function requestStructuredOutput(request) {
+  const {name, schema, prompt, input, maxTokens} = request;
+  const apiKey = `${process.env.OPENAI_API_KEY || ""}`.trim();
+  if (!apiKey) {
+    throw new Error("OPENAI_API_KEY is not configured");
+  }
+  const response = await fetch(OPENAI_API_URL, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Authorization": `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      model: OPENAI_MODEL,
+      store: false,
+      input: [
+        {role: "system", content: [{type: "input_text", text: prompt}]},
+        {
+          role: "user",
+          content: [{type: "input_text", text: JSON.stringify(input)}],
+        },
+      ],
+      text: {format: {type: "json_schema", name, strict: true, schema}},
+      max_output_tokens: maxTokens,
+    }),
+  });
+  if (!response.ok) {
+    throw new Error(
+        `OpenAI ${name} failed: ${response.status} ${await response.text()}`,
+    );
+  }
+  const rawText = outputTextFromResponse(await response.json());
+  if (!rawText) {
+    throw new Error(`OpenAI ${name} response is empty`);
+  }
+  return JSON.parse(rawText);
+}
+
+/**
+ * 새 앱(report_version 2)이 쓰는 리포트.
+ * 예전 앱이 읽는 칸(summary, insights, actions)도 함께 채운다.
+ * @param {object} payload
+ * @return {Promise<object>}
+ */
+async function createReportV2(payload) {
+  const period = normalizedReportPeriod(payload);
+  const answers = reportV2.answeredDays(payload);
+  if (answers.length === 0) {
+    throw new Error("No answers to analyze");
+  }
+  const parsed = await requestStructuredOutput({
+    name: "self_report",
+    schema: reportV2.reportV2Schema(),
+    prompt: reportV2.reportPrompt(period, answers.length),
+    input: reportV2.buildReportInput(payload, period),
+    maxTokens: 2400,
+  });
+  const detail = reportV2.sanitizeReport(parsed, payload, period);
+  const metrics = payload.metrics || {};
+  return {
+    summary: detail.insight || detail.headline || "쓰신 글을 모아봤어요.",
+    emotion_summary: "",
+    insights: detail.insight ? [detail.insight] : [],
+    weekly_score: Math.max(
+        0,
+        Math.min(5, Math.round(asNumber(metrics.weekly_score) || 0)),
+    ),
+    monthly_score: null,
+    actions: [],
+    detail,
+    source: "ai",
+  };
+}
+
+async function createAnnualComparison(body) {
+  const entries = reportV2.annualEntries(body);
+  if (entries.length < 2) {
+    throw new HttpsError("invalid-argument", "Two or more years are required.");
+  }
+  // 위험 표현이 있는 글은 비교하지 않는다.
+  if (entries.some((entry) => reportV2.isHighRisk(entry.answer))) {
+    throw new HttpsError(
+        "invalid-argument",
+        "These entries are not compared.",
+    );
+  }
+  const parsed = await requestStructuredOutput({
+    name: "annual_comparison",
+    schema: reportV2.annualSchema(),
+    prompt: reportV2.annualPrompt(),
+    input: {question: normalizedString(body.question), entries},
+    maxTokens: 900,
+  });
+  return reportV2.sanitizeAnnual(parsed, entries);
+}
+
 /**
  * Public answer report API
  * POST /v1/reports
@@ -1445,6 +1542,18 @@ exports.reportAiApi = onRequest(async (request, response) => {
     response.set("Allow", "POST");
     return response.status(405).json({message: "Method Not Allowed"});
   }
+  if (path === "/v1/annual/compare") {
+    try {
+      return response.status(200)
+          .json(await createAnnualComparison(request.body || {}));
+    } catch (error) {
+      if (error instanceof HttpsError) {
+        return response.status(400).json({message: error.message});
+      }
+      logger.error("annual comparison failed", error);
+      return response.status(502).json({message: "Comparison unavailable"});
+    }
+  }
   if (path !== "/v1/report/analyze" && path !== "/") {
     return response.status(404).json({message: "Not Found"});
   }
@@ -1454,7 +1563,9 @@ exports.reportAiApi = onRequest(async (request, response) => {
     let report;
     if (`${process.env.OPENAI_API_KEY || ""}`.trim()) {
       try {
-        report = await createOpenAIReport(payload);
+        report = Number(payload.report_version) >= 2 ?
+          await createReportV2(payload) :
+          await createOpenAIReport(payload);
       } catch (error) {
         logger.error("reportAiApi OpenAI failed, fallback used", error);
         report = buildFallbackReport(payload);

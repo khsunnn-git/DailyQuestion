@@ -6,6 +6,7 @@ import "features/home/home_character_backup_service.dart";
 import "features/question/today_question_store.dart";
 import "features/question/user_answer_backup_service.dart";
 import "features/report/ai_report_regeneration_service.dart";
+import "features/report/self_manual_backup_service.dart";
 
 Future<void> initializeAppDependencies() async {
   await LocalDatabase.instance.initialize();
@@ -15,5 +16,6 @@ Future<void> initializeAppDependencies() async {
   await startDailyCheckinBackupService();
   await startHomeCharacterBackupService();
   await startBucketBackupService();
+  await startSelfManualBackupService();
   await startAiReportRegenerationService();
 }

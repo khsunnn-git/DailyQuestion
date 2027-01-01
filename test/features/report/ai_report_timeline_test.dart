@@ -8,7 +8,7 @@ void main() {
       final options = buildMonthlyAiReportTimelineOptions(
         year: 2026,
         firstRecordDate: DateTime(2026, 3, 10),
-        now: DateTime(2026, 4, 30, 9),
+        now: DateTime(2026, 5, 1, 9),
       );
 
       expect(options.first.label, "3월");
@@ -26,7 +26,7 @@ void main() {
       final options = buildMonthlyAiReportTimelineOptions(
         year: 2026,
         firstRecordDate: DateTime(2026, 3, 10),
-        now: DateTime.utc(2026, 4, 29, 22, 59),
+        now: DateTime.utc(2026, 4, 30, 22, 59),
       );
 
       expect(options[0].label, "3월");
@@ -55,11 +55,11 @@ void main() {
   test("yearly timeline is enabled only after the year closes", () {
     final beforeYearClose = buildYearlyAiReportTimelineOption(
       year: 2026,
-      now: DateTime(2026, 12, 30, 9),
+      now: DateTime(2026, 12, 31, 9),
     );
     final afterYearClose = buildYearlyAiReportTimelineOption(
       year: 2026,
-      now: DateTime(2026, 12, 31, 9),
+      now: DateTime(2027, 1, 1, 9),
     );
 
     expect(beforeYearClose.enabled, isFalse);

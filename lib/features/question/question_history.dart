@@ -1,5 +1,6 @@
 import "../home/my_records_visibility.dart";
 import "quarterly_questions.dart";
+import "question_aliases.dart";
 import "today_question_store.dart";
 
 /// 같은 질문에 해마다 쓴 글을 오래된 해부터 한 개씩 모은다.
@@ -11,7 +12,7 @@ List<TodayQuestionRecord> sameQuestionRecordsByYear({
   required String question,
   required DateTime baseDate,
 }) {
-  final String target = normalizedQuestionText(question);
+  final String target = canonicalQuestionText(question);
   final bool quarterly = isQuarterlyQuestion(target);
   final Map<int, TodayQuestionRecord> byYear = <int, TodayQuestionRecord>{};
   final Map<int, int> distanceByYear = <int, int>{};
@@ -26,7 +27,7 @@ List<TodayQuestionRecord> sameQuestionRecordsByYear({
     if (date.year == baseDate.year && !sameDay) {
       continue;
     }
-    final String recorded = normalizedQuestionText(record.questionText);
+    final String recorded = canonicalQuestionText(record.questionText);
     final bool sameQuestion = recorded.isEmpty ? sameDay : recorded == target;
     if (!sameQuestion && !(date.year == baseDate.year && sameDay)) {
       continue;
@@ -56,7 +57,7 @@ TodayQuestionRecord? previousQuarterlyAnswer({
   required String question,
   required DateTime date,
 }) {
-  final String target = normalizedQuestionText(question);
+  final String target = canonicalQuestionText(question);
   if (!isQuarterlyQuestion(target)) {
     return null;
   }
@@ -67,7 +68,7 @@ TodayQuestionRecord? previousQuarterlyAnswer({
     final DateTime recordDate = myRecordsDisplayDate(record);
     if (!recordDate.isBefore(day) ||
         record.answer.trim().isEmpty ||
-        normalizedQuestionText(record.questionText) != target) {
+        canonicalQuestionText(record.questionText) != target) {
       continue;
     }
     if (latestDate == null || recordDate.isAfter(latestDate)) {

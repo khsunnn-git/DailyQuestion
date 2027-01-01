@@ -1,3 +1,5 @@
+import "report_detail.dart";
+
 bool isOpenAiReportSource(String? source) {
   return source?.trim().toLowerCase() == "ai";
 }
@@ -96,6 +98,7 @@ class WeeklyAiReport {
     required this.weeklyScore,
     this.monthlyScore,
     this.source = "ai",
+    this.detail,
   });
 
   final String summary;
@@ -105,6 +108,9 @@ class WeeklyAiReport {
   final int weeklyScore;
   final int? monthlyScore;
   final String source;
+
+  /// 새 리포트의 내용. 예전에 만든 리포트에는 없다.
+  final ReportDetail? detail;
 
   bool get isFromOpenAi => isOpenAiReportSource(source);
 
@@ -124,6 +130,7 @@ class WeeklyAiReport {
       source: (json["source"] as String?)?.trim().isNotEmpty == true
           ? (json["source"] as String).trim()
           : "ai",
+      detail: ReportDetail.fromJson(json["detail"]),
     );
   }
 
@@ -136,6 +143,7 @@ class WeeklyAiReport {
       "weekly_score": weeklyScore,
       "monthly_score": monthlyScore,
       "source": source,
+      if (detail != null) "detail": detail!.toJson(),
     };
   }
 

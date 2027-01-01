@@ -16,6 +16,8 @@ import "../notifications/daily_question_notification_scheduler.dart";
 import "../question/public_answer_uploader.dart";
 import "../question/today_question_store.dart";
 import "../question/user_answer_backup_service.dart";
+import "../report/self_manual_backup_service.dart";
+import "../report/self_manual_store.dart";
 import "../home/home_character_selection_store.dart";
 import "notification_prefs_keys.dart";
 
@@ -64,6 +66,7 @@ class DataManagementService {
       await deleteRemoteUserAnswerBackup(uid: uid);
       await deleteRemoteBucketBackup(uid: uid);
       await deleteRemoteDailyCheckinBackup(uid: uid);
+      await deleteRemoteSelfManualBackup(uid: uid);
       await PublicAnswerUploader.instance.deleteAllOwnedAnswers(uid: uid);
       await _clearLocalData();
       await AuthService.instance.clearCurrentSession();
@@ -101,6 +104,7 @@ class DataManagementService {
     }
 
     await HomeCharacterSelectionStore.instance.clear();
+    await SelfManualStore.instance.clear();
     await SocialLoginStore.instance.clearRecentProvider();
     await PublicAnswerUploader.instance.clearDeviceAnonId();
     await TodayQuestionStore.instance.reloadFromDatabase();
@@ -108,7 +112,11 @@ class DataManagementService {
   }
 
   bool _shouldRemovePreference(String key) {
-    if (key.startsWith(_todayQuestionCachePrefix)) {
+    // 저장해 둔 리포트에는 쓴 글이 들어 있어 함께 지운다.
+    if (key.startsWith(_todayQuestionCachePrefix) ||
+        key.startsWith("ai_report_cache_") ||
+        key.startsWith("weekly_report_cache_") ||
+        key.startsWith("annual_comparison_")) {
       return true;
     }
 

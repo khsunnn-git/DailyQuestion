@@ -47,4 +47,58 @@ void main() {
     expect(windows.last.startDate, DateTime(2021, 5, 23));
     expect(windows.last.endDate, DateTime(2021, 5, 29));
   });
+
+  group("Monday weeks from 2027-02-01", () {
+    test("covers Monday to Sunday and is made on Monday 8am", () {
+      final WeeklyReportWindow window = weeklyReportWindowForDate(
+        DateTime(2027, 2, 14),
+      );
+      expect(window.startDate, DateTime(2027, 2, 8));
+      expect(window.endDate, DateTime(2027, 2, 14));
+      expect(window.slotAnchor, DateTime(2027, 2, 15, 8));
+    });
+
+    test("leaves no day out when the rule changes", () {
+      for (int offset = 0; offset < 60; offset++) {
+        final DateTime day = DateTime(2027, 1, 1 + offset);
+        final WeeklyReportWindow window = weeklyReportWindowForDate(day);
+        expect(window.startDate.isAfter(day), isFalse, reason: "$day");
+        expect(window.endDate.isBefore(day), isFalse, reason: "$day");
+      }
+      final WeeklyReportWindow last = weeklyReportWindowForDate(
+        DateTime(2027, 1, 31),
+      );
+      expect(last.startDate, DateTime(2027, 1, 24));
+      expect(last.slotAnchor, DateTime(2027, 2, 1, 8));
+    });
+
+    test("puts a week in the month of its Thursday", () {
+      final List<WeeklyReportWindow> april = weeklyReportWindowsForMonth(
+        year: 2027,
+        month: 4,
+      );
+      expect(april.first.startDate, DateTime(2027, 3, 29));
+      expect(april.last.startDate, DateTime(2027, 4, 26));
+      expect(april, hasLength(5));
+      final List<WeeklyReportWindow> february = weeklyReportWindowsForMonth(
+        year: 2027,
+        month: 2,
+      );
+      expect(february.first.startDate, DateTime(2027, 2, 1));
+      expect(february, hasLength(4));
+    });
+
+    test("finds the latest finished week", () {
+      expect(
+        currentWeeklyReportWindow(
+          now: DateTime.utc(2027, 2, 14, 22, 59),
+        ).endDate,
+        DateTime(2027, 2, 7),
+      );
+      expect(
+        currentWeeklyReportWindow(now: DateTime.utc(2027, 2, 14, 23)).endDate,
+        DateTime(2027, 2, 14),
+      );
+    });
+  });
 }
