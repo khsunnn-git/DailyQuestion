@@ -5,6 +5,8 @@ const {onSchedule} = require("firebase-functions/scheduler");
 const crypto = require("crypto");
 const logger = require("firebase-functions/logger");
 const admin = require("firebase-admin");
+// 지금은 쓰지 않는 예전 질문의 태그. 예전 답도 리포트에서 분류하려고 남겨 둔다.
+const pastQuestionTags = require("./past_question_tags.json");
 
 setGlobalOptions({maxInstances: 10});
 admin.initializeApp();
@@ -1028,6 +1030,11 @@ function compactText(value) {
   return normalizedString(value).replace(/\s+/g, "");
 }
 
+function pastQuestionTagsByText() {
+  return new Map(Object.entries(pastQuestionTags)
+      .map(([text, tags]) => [compactText(text), tags]));
+}
+
 /**
  * 앱에 보이는 질문(Firestore daily_questions)의 태그를 읽어 캐시한다.
  * 실패해도 리포트는 태그 없이 계속 만든다.
@@ -1041,7 +1048,8 @@ async function loadQuestionTags() {
   try {
     const snapshot = await admin.firestore().collection("daily_questions").get();
     const byDay = new Map();
-    const byText = new Map();
+    // 예전 질문을 먼저 넣고, 같은 문장이 있으면 지금 질문의 태그로 덮어쓴다.
+    const byText = pastQuestionTagsByText();
     snapshot.forEach((doc) => {
       const data = doc.data() || {};
       const tags = Array.isArray(data.tags) ?
@@ -1061,7 +1069,7 @@ async function loadQuestionTags() {
   } catch (error) {
     logger.warn("question tags unavailable", error);
     if (!questionTagCache) {
-      questionTagCache = {byDay: new Map(), byText: new Map()};
+      questionTagCache = {byDay: new Map(), byText: pastQuestionTagsByText()};
     }
   }
   return questionTagCache;
