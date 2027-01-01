@@ -5,6 +5,7 @@ import "package:flutter_svg/flutter_svg.dart";
 import "../../design_system/design_system.dart";
 import "../navigation/main_tab_shell.dart";
 import "../profile/initial_terms_consent_screen.dart";
+import "../home/home_character_backup_service.dart";
 import "../home/home_character_select_screen.dart";
 import "../home/home_character_selection_store.dart";
 import "../profile/nickname_setup_screen.dart";
@@ -54,6 +55,8 @@ class _LoginScreenState extends State<LoginScreen> {
         await AuthService.instance.signInWithProvider(provider);
       }
       await syncPendingUserAnswers(restoreRemoteOnConnect: true);
+      // 기기를 바꿨으면 키우던 캐릭터를 홈이 열리기 전에 가져온다.
+      await syncHomeCharacterBackup();
       try {
         await UserProfileRemoteService.instance.syncCurrentUserProfile();
       } catch (_) {

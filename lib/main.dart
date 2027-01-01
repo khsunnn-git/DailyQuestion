@@ -16,6 +16,7 @@ import "features/bucket/bucket_backup_service.dart";
 import "features/bucket/bucket_list_screen.dart";
 import "features/home/daily_checkin_backup_service.dart";
 import "features/home/home_character_assets.dart";
+import "features/home/home_character_backup_service.dart";
 import "features/home/home_character_select_screen.dart";
 import "features/home/home_character_selection_store.dart";
 import "features/home/home_theme_progression.dart";
@@ -199,6 +200,7 @@ class _DailyQuestionAppState extends State<DailyQuestionApp>
     handleDailyCheckinBackupAppLifecycleState(state);
     handleBucketBackupAppLifecycleState(state);
     if (state == AppLifecycleState.resumed) {
+      unawaited(syncHomeCharacterBackup());
       unawaited(_refreshNotificationSchedulerOnResume());
     }
   }

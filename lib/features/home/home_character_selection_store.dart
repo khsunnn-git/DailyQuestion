@@ -19,6 +19,9 @@ class HomeCharacterSelectionStore
   static const String _characterTypePrefsKey = "home_character_type";
   static const String _cycleStartPrefsKey = "home_character_cycle_start";
 
+  /// 이 기기의 캐릭터를 마지막으로 맞춘 계정. (home_character_backup_service.dart)
+  static const String syncedAccountPrefsKey = "home_character_synced_uid";
+
   Future<void>? _initializing;
   bool _isInitialized = false;
 
@@ -69,6 +72,7 @@ class HomeCharacterSelectionStore
   /// 고른 것처럼 메모리에만 설정한다. 저장하지 않으므로 앱을 다시 켜면 다시 적용된다.
   /// [setDebugOverride]와 달리 선택 화면에서 다른 캐릭터를 고르면 그대로 바뀐다.
   void debugSeedSelection(HomeCharacterType type) {
+    _isDebugSeeded = true;
     value = HomeCharacterSelection(
       characterType: type,
       cycleStartRecordCount: 0,
@@ -83,6 +87,11 @@ class HomeCharacterSelectionStore
   }
 
   bool _isDebugLegacyPreview = false;
+  bool _isDebugSeeded = false;
+
+  /// 디버그 프리뷰 중인지. 프리뷰 캐릭터를 계정에 저장하지 않으려고 확인한다.
+  bool get isDebugPreview =>
+      _debugOverride != null || _isDebugLegacyPreview || _isDebugSeeded;
 
   /// 업데이트 전부터 쓰던 이용자(직접 고른 적 없음)는 처음 홈에 들어올 때
   /// 지금 키우던 캐릭터(구버전 순서)를 한 번 저장한다.
@@ -159,12 +168,21 @@ class HomeCharacterSelectionStore
     return next;
   }
 
+  /// 계정에 저장해 둔 캐릭터를 이 기기로 가져온다. (기기 변경)
+  Future<void> restore(HomeCharacterSelection selection) async {
+    value = selection;
+    final SharedPreferences prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_characterTypePrefsKey, selection.characterType.name);
+    await prefs.setInt(_cycleStartPrefsKey, selection.cycleStartRecordCount);
+  }
+
   /// 데이터 초기화 등으로 처음 상태로 돌릴 때.
   Future<void> clear() async {
     value = null;
     final SharedPreferences prefs = await SharedPreferences.getInstance();
     await prefs.remove(_characterTypePrefsKey);
     await prefs.remove(_cycleStartPrefsKey);
+    await prefs.remove(syncedAccountPrefsKey);
     // 홈 레벨업 축하 기록도 사이클 기준이라 함께 지운다. (home_screen.dart)
     await prefs.remove("home_celebrated_cycle_key");
     await prefs.remove("home_celebrated_cycle_level");
@@ -176,6 +194,7 @@ class HomeCharacterSelectionStore
     _isInitialized = false;
     _debugOverride = null;
     _isDebugLegacyPreview = false;
+    _isDebugSeeded = false;
     value = null;
   }
 
